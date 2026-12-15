@@ -393,7 +393,7 @@ class ModeratorDashboardController extends Controller
             ->all();
 
         // 4. "Monthly Team Leaderboard (UTC)" & "My Rank"
-        // Order by Total Income (USD) first, then Total Offers
+        // Exclude Admin My IDs (#1000, #1001) at query level; order by Total Income (USD) first, then Total Offers
         $allTeamsSub = DB::table('my_id_earnings')
             ->where(function ($q) use ($currentMonth) {
                 $q->where('completed_at', 'like', $currentMonth . '%')
@@ -403,6 +403,7 @@ class ModeratorDashboardController extends Controller
             })
             ->whereNotNull('my_id_code')
             ->where('my_id_code', '!=', '')
+            ->whereRaw("REPLACE(TRIM(my_id_code), '#', '') NOT IN ('1000', '1001')")
             ->selectRaw("
                 TRIM(my_id_code) as t_code,
                 COALESCE(payout_usd, 0) as t_usd,
@@ -429,7 +430,10 @@ class ModeratorDashboardController extends Controller
                 ->whereNotNull('my_id_code')
                 ->pluck('friendly_name', 'my_id_code')
                 ->all();
-            $activeMyIdsCount = DB::table('my_ids')->where('is_active', true)->count();
+            $activeMyIdsCount = DB::table('my_ids')
+                ->where('is_active', true)
+                ->whereRaw("REPLACE(TRIM(my_id_code), '#', '') NOT IN ('1000', '1001')")
+                ->count();
         }
 
         $allRankedTeams = [];

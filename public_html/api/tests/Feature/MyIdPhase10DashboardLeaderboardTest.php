@@ -260,34 +260,34 @@ class MyIdPhase10DashboardLeaderboardTest extends TestCase
     {
         $currentMonth = Carbon::now('UTC')->format('Y-m');
 
-        // Create 7 My IDs (1001 to 1007)
+        // Create 7 My IDs (2001 to 2007)
         for ($i = 1; $i <= 7; $i++) {
             MyId::create([
-                'my_id_code' => "100{$i}",
-                'label' => "Label 100{$i}",
+                'my_id_code' => "200{$i}",
+                'label' => "Label 200{$i}",
                 'friendly_name' => "WorkerName_{$i}",
                 'is_active' => true,
             ]);
         }
 
-        // Moderator is 1007 (will be ranked #7, outside Top 5)
+        // Moderator is 2007 (will be ranked #7, outside Top 5)
         $mod = User::create([
             'name' => 'Mod Seven',
             'username' => 'mod_7',
             'email' => 'mod7@example.com',
             'role' => 'moderator',
-            'my_id' => '1007',
+            'my_id' => '2007',
             'password' => bcrypt('password123'),
         ]);
 
         // Seed earnings:
-        // 1001: 5000 BDT (Rank 1)
-        // 1002: 4000 BDT (Rank 2)
-        // 1003: 3000 BDT (Rank 3)
-        // 1004: 2000 BDT (Rank 4)
-        // 1005: 1000 BDT (Rank 5)
-        // 1006: 500 BDT  (Rank 6)
-        // 1007: 200 BDT  (Rank 7 - Moderator's own rank)
+        // 2001: 5000 BDT (Rank 1)
+        // 2002: 4000 BDT (Rank 2)
+        // 2003: 3000 BDT (Rank 3)
+        // 2004: 2000 BDT (Rank 4)
+        // 2005: 1000 BDT (Rank 5)
+        // 2006: 500 BDT  (Rank 6)
+        // 2007: 200 BDT  (Rank 7 - Moderator's own rank)
         $payouts = [
             1 => 5000.0,
             2 => 4000.0,
@@ -300,7 +300,7 @@ class MyIdPhase10DashboardLeaderboardTest extends TestCase
 
         foreach ($payouts as $idNum => $bdt) {
             MyIdEarning::create([
-                'my_id_code' => "100{$idNum}",
+                'my_id_code' => "200{$idNum}",
                 'user_id' => 1,
                 'completed_task_id' => 500 + $idNum,
                 'provider' => 'Vortex',
@@ -319,12 +319,12 @@ class MyIdPhase10DashboardLeaderboardTest extends TestCase
 
         $res->assertStatus(200);
 
-        // My Rank check (1007 is rank #7 of 7 teams!)
+        // My Rank check (2007 is rank #7 of 7 teams!)
         $myRank = $res->json('data.my_rank');
         $this->assertNotNull($myRank);
         $this->assertEquals(7, $myRank['rank']);
         $this->assertEquals(7, $myRank['total_teams']);
-        $this->assertEquals('1007', $myRank['my_id_code']);
+        $this->assertEquals('2007', $myRank['my_id_code']);
         $this->assertEquals(2.0, (float) $myRank['monthly_usd']);
 
         // Check Top Workers strictly scoped to own My ID

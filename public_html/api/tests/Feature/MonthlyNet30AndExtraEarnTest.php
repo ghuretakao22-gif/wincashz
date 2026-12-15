@@ -533,4 +533,81 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
         $sync = MonthlyPayoutLedgerService::syncMonthlyCycles();
         $this->assertGreaterThanOrEqual(1, $sync['synced_cycles']);
     }
+
+    public function test_admin_my_ids_1000_and_1001_are_excluded_from_all_leaderboards(): void
+    {
+        MyId::create(['my_id_code' => '1000', 'friendly_name' => 'Zahidul', 'is_active' => true]);
+        MyId::create(['my_id_code' => '#1001', 'friendly_name' => 'Hasan', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1020', 'friendly_name' => 'RunnerUp', 'is_active' => true]);
+
+        $now = Carbon::now('UTC');
+
+        // #1000 and #1001 have the highest earnings
+        MyIdEarning::create([
+            'my_id_code' => '1000',
+            'user_id' => $this->worker->id,
+            'completed_task_id' => 901,
+            'provider' => 'notik',
+            'payout_usd' => 999.00,
+            'usd_bdt_rate' => 122.00,
+            'payout_bdt' => 121878.00,
+            'completed_at' => $now,
+        ]);
+
+        MyIdEarning::create([
+            'my_id_code' => '#1001',
+            'user_id' => $this->worker->id,
+            'completed_task_id' => 902,
+            'provider' => 'notik',
+            'payout_usd' => 500.00,
+            'usd_bdt_rate' => 122.00,
+            'payout_bdt' => 61000.00,
+            'completed_at' => $now,
+        ]);
+
+        // Regular moderators 1010 and 1020
+        MyIdEarning::create([
+            'my_id_code' => '1010',
+            'user_id' => $this->worker->id,
+            'completed_task_id' => 903,
+            'provider' => 'notik',
+            'payout_usd' => 25.00,
+            'usd_bdt_rate' => 122.00,
+            'payout_bdt' => 3050.00,
+            'completed_at' => $now,
+        ]);
+
+        MyIdEarning::create([
+            'my_id_code' => '1020',
+            'user_id' => $this->worker->id,
+            'completed_task_id' => 904,
+            'provider' => 'notik',
+            'payout_usd' => 10.00,
+            'usd_bdt_rate' => 122.00,
+            'payout_bdt' => 1220.00,
+            'completed_at' => $now,
+        ]);
+
+        $this->actingAs($this->moderator, 'api');
+        $res = $this->withHeader('Authorization', 'Bearer ' . $this->modToken)
+            ->getJson('/api/moderator/dashboard');
+
+        $res->assertOk();
+
+        $board = $res->json('data.team_leaderboard');
+        $codes = collect($board)->pluck('my_id_code')->all();
+
+        $this->assertNotContains('1000', $codes);
+        $this->assertNotContains('#1000', $codes);
+        $this->assertNotContains('1001', $codes);
+        $this->assertNotContains('#1001', $codes);
+
+        // Top non-admin My ID (1010) must be Rank #1, 1020 must be Rank #2
+        $this->assertCount(2, $board);
+        $this->assertEquals(1, $board[0]['rank']);
+        $this->assertEquals('1010', $board[0]['my_id_code']);
+        $this->assertEquals(2, $board[1]['rank']);
+        $this->assertEquals('1020', $board[1]['my_id_code']);
+        $this->assertEquals(1, $res->json('data.my_rank.rank'));
+    }
 }

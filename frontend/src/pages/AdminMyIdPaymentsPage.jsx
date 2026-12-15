@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   CreditCard,
@@ -108,9 +108,32 @@ export default function AdminMyIdPaymentsPage() {
     if (!m || m === 'all') return 'All Months';
     const [year, month] = m.split('-');
     if (!year || !month) return m;
-    const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
-    return date.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    const date = new Date(Date.UTC(parseInt(year, 10), parseInt(month, 10) - 1, 1));
+    return date.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   };
+
+  // Clickable scrollable month options: next 2 months + current month + last 12 months + any DB months
+  const monthOptions = useMemo(() => {
+    const set = new Set();
+    const now = new Date();
+    const baseYear = now.getUTCFullYear();
+    const baseMonth = now.getUTCMonth(); // 0-indexed
+
+    for (let offset = 2; offset >= -12; offset--) {
+      const d = new Date(Date.UTC(baseYear, baseMonth + offset, 1));
+      const ym = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      set.add(ym);
+    }
+
+    (months || []).forEach((m) => {
+      if (m && /^\d{4}-\d{2}$/.test(m)) set.add(m);
+    });
+    (extraList || []).forEach((e) => {
+      if (e?.earning_month && /^\d{4}-\d{2}$/.test(e.earning_month)) set.add(e.earning_month);
+    });
+
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [months, extraList]);
 
   // Fetch Settlement Desk
   const fetchPayouts = useCallback(async (page = 1) => {
@@ -807,13 +830,18 @@ export default function AdminMyIdPaymentsPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">Target Month (YYYY-MM) *</label>
-                <input
-                  type="month"
+                <select
                   value={extraFormMonth}
                   onChange={(e) => setExtraFormMonth(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl glass-input text-xs font-mono"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl glass-input text-xs font-mono cursor-pointer"
                   required
-                />
+                >
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m} className="bg-[#0e141e] text-slate-100">
+                      {formatMonthLabel(m)} ({m})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -909,12 +937,18 @@ export default function AdminMyIdPaymentsPage() {
                     </option>
                   ))}
                 </select>
-                <input
-                  type="month"
-                  value={extraFilterMonth === 'all' ? '' : extraFilterMonth}
-                  onChange={(e) => setExtraFilterMonth(e.target.value || 'all')}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl glass-input text-xs font-mono"
-                />
+                <select
+                  value={extraFilterMonth}
+                  onChange={(e) => setExtraFilterMonth(e.target.value)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl glass-input text-xs font-mono cursor-pointer"
+                >
+                  <option value="all" className="bg-[#0e141e]">All Months</option>
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m} className="bg-[#0e141e] text-slate-100">
+                      {formatMonthLabel(m)} ({m})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
