@@ -257,9 +257,16 @@ export default function AdminMyIdOverviewPage() {
                   <tr key={row.id} className="hover:bg-white/[0.02] transition-colors">
                     {/* My ID */}
                     <td className="py-3.5 px-4 font-bold text-white">
-                      <span className="font-mono text-xs px-2.5 py-1 rounded-lg bg-brand-500/10 text-brand-400 border border-brand-500/20">
-                        {row.my_id_code}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono text-xs px-2.5 py-1 rounded-lg bg-brand-500/10 text-brand-400 border border-brand-500/20">
+                          {row.my_id_code}
+                        </span>
+                        {row.is_raw_revenue && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-extrabold uppercase tracking-wider">
+                            Raw Revenue
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Friendly Name */}

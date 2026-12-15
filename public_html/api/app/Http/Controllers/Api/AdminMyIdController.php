@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MyId;
+use App\Services\MyIdEarningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -207,6 +208,7 @@ class AdminMyIdController extends Controller
                 'my_id_code' => $code,
                 'label' => $m->label,
                 'friendly_name' => $m->friendly_name,
+                'is_raw_revenue' => MyIdEarningService::isRawRevenueMyId($code),
                 'is_active' => (bool) $m->is_active,
                 'status' => $m->is_active ? 'Active' : 'Inactive',
                 'linked_users' => $linked,

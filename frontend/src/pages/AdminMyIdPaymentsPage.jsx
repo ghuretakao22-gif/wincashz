@@ -664,7 +664,14 @@ export default function AdminMyIdPaymentsPage() {
                         <React.Fragment key={row.id}>
                           <tr className="hover:bg-white/[0.02] transition-colors">
                             <td className="py-3 px-4">
-                              <div className="font-mono font-bold text-white">{row.my_id_code}</div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono font-bold text-white">{row.my_id_code}</span>
+                                {row.is_raw_revenue && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px] font-extrabold uppercase tracking-wider">
+                                    Raw Revenue
+                                  </span>
+                                )}
+                              </div>
                               {row.friendly_name && (
                                 <div className="text-[11px] text-brand-400">{row.friendly_name}</div>
                               )}

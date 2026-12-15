@@ -127,27 +127,27 @@ class MyIdPhase9EndToEndTest extends TestCase
     public function test_full_phase_9_e2e_workflow(): void
     {
         // =========================================================================
-        // Step A: Create My ID 1001
+        // Step A: Create My ID 1050
         // =========================================================================
         $myId = MyId::create([
-            'my_id_code' => '1001',
+            'my_id_code' => '1050',
             'label' => 'Team Alpha Worker',
             'is_active' => true,
         ]);
-        $this->assertDatabaseHas('my_ids', ['my_id_code' => '1001', 'is_active' => 1]);
+        $this->assertDatabaseHas('my_ids', ['my_id_code' => '1050', 'is_active' => 1]);
 
         // =========================================================================
-        // Step B: Moderator linked to My ID 1001
+        // Step B: Moderator linked to My ID 1050
         // =========================================================================
         $moderator = User::create([
             'name' => 'Mod Alpha',
-            'username' => 'mod_1001',
-            'email' => 'mod1001@example.com',
+            'username' => 'mod_1050',
+            'email' => 'mod1050@example.com',
             'role' => 'moderator',
             'password' => bcrypt('password123'),
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
-        $this->assertSame('1001', $moderator->my_id);
+        $this->assertSame('1050', $moderator->my_id);
 
         // Also create Admin User for testing Admin Overview
         $admin = User::create([
@@ -159,7 +159,7 @@ class MyIdPhase9EndToEndTest extends TestCase
         ]);
 
         // =========================================================================
-        // Step C: Create 3 normal user accounts using My ID 1001
+        // Step C: Create 3 normal user accounts using My ID 1050
         // =========================================================================
         $userA = User::create([
             'name' => 'Worker User A',
@@ -167,7 +167,7 @@ class MyIdPhase9EndToEndTest extends TestCase
             'email' => 'workera@example.com',
             'role' => 'user',
             'password' => bcrypt('password123'),
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         $userB = User::create([
@@ -176,7 +176,7 @@ class MyIdPhase9EndToEndTest extends TestCase
             'email' => 'workerb@example.com',
             'role' => 'user',
             'password' => bcrypt('password123'),
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         $userC = User::create([
@@ -185,11 +185,11 @@ class MyIdPhase9EndToEndTest extends TestCase
             'email' => 'workerc@example.com',
             'role' => 'user',
             'password' => bcrypt('password123'),
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         // Verify linked users
-        $linkedUsersCount = User::where('my_id', '1001')->count();
+        $linkedUsersCount = User::where('my_id', '1050')->count();
         $this->assertGreaterThanOrEqual(3, $linkedUsersCount);
 
         // =========================================================================
@@ -323,14 +323,14 @@ class MyIdPhase9EndToEndTest extends TestCase
         $adminRes->assertStatus(200);
         $adminRes->assertJsonPath('success', true);
 
-        // Find My ID 1001 in Admin overview
+        // Find My ID 1050 in Admin overview
         $overviewRows = $adminRes->json('data');
-        $row1001 = collect($overviewRows)->firstWhere('my_id_code', '1001');
-        $this->assertNotNull($row1001);
-        $this->assertSame('1001', $row1001['my_id_code']);
-        $this->assertSame(4, $row1001['total_offers']);
-        $this->assertEquals(2.80, $row1001['total_usd']);
-        $this->assertEquals(343.70, $row1001['total_bdt']);
+        $row1050 = collect($overviewRows)->firstWhere('my_id_code', '1050');
+        $this->assertNotNull($row1050);
+        $this->assertSame('1050', $row1050['my_id_code']);
+        $this->assertSame(4, $row1050['total_offers']);
+        $this->assertEquals(2.80, $row1050['total_usd']);
+        $this->assertEquals(343.70, $row1050['total_bdt']);
 
         // Check overall summary matches
         $this->assertEquals(2.80, $adminRes->json('summary.total_usd'));
@@ -341,7 +341,7 @@ class MyIdPhase9EndToEndTest extends TestCase
         // Step I: Test Admin Overview search, status filter, and month filter
         // =========================================================================
         // Search test: matching
-        $searchRes = $this->actingAs($admin, 'api')->getJson('/api/admin/my-id-overview?search=1001');
+        $searchRes = $this->actingAs($admin, 'api')->getJson('/api/admin/my-id-overview?search=1050');
         $searchRes->assertStatus(200);
         $this->assertCount(1, $searchRes->json('data'));
 
@@ -350,15 +350,15 @@ class MyIdPhase9EndToEndTest extends TestCase
         $searchNonRes->assertStatus(200);
         $this->assertCount(0, $searchNonRes->json('data'));
 
-        // Status filter: active (1001 is active)
+        // Status filter: active (1050 is active)
         $activeRes = $this->actingAs($admin, 'api')->getJson('/api/admin/my-id-overview?status=active');
         $activeRes->assertStatus(200);
         $this->assertGreaterThanOrEqual(1, count($activeRes->json('data')));
 
-        // Status filter: inactive (1001 is active so should not appear)
+        // Status filter: inactive (1050 is active so should not appear)
         $inactiveRes = $this->actingAs($admin, 'api')->getJson('/api/admin/my-id-overview?status=inactive');
         $inactiveRes->assertStatus(200);
-        $this->assertNull(collect($inactiveRes->json('data'))->firstWhere('my_id_code', '1001'));
+        $this->assertNull(collect($inactiveRes->json('data'))->firstWhere('my_id_code', '1050'));
 
         // Month filter: current month
         $currMonth = Carbon::now('UTC')->format('Y-m');

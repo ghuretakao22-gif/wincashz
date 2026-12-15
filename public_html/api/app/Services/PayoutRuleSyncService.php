@@ -128,20 +128,47 @@ class PayoutRuleSyncService
                 }
             }
 
-            // 2. Recalculate every existing my_id_earnings row against current active payout rules
+            // 2. Recalculate every existing my_id_earnings row (raw revenue for #1000/#1001, rules for others)
+            $globalUsdBdtRate = MyIdEarningService::getUsdBdtRate();
+            $hasCompletedTasksTable = Schema::hasTable('completed_tasks');
+
             MyIdEarning::query()
                 ->orderBy('id')
-                ->chunkById(500, function ($earnings) use (&$updatedTasksCount, &$affectedUserIds, &$affectedMyIds, $hasRateCol, $now): void {
+                ->chunkById(500, function ($earnings) use (&$updatedTasksCount, &$affectedUserIds, &$affectedMyIds, $hasRateCol, $now, $globalUsdBdtRate, $hasCompletedTasksTable): void {
+                    $rawTaskIds = $earnings
+                        ->filter(fn ($e) => MyIdEarningService::isRawRevenueMyId($e->my_id_code))
+                        ->pluck('completed_task_id')
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all();
+
+                    $rawTasksMap = ($hasCompletedTasksTable && !empty($rawTaskIds))
+                        ? CompletedTask::query()->whereIn('id', $rawTaskIds)->get(['id', 'revenue'])->keyBy('id')
+                        : collect();
+
                     foreach ($earnings as $earning) {
-                        $resolved = static::resolveRuleAmountForTask($earning);
+                        if (MyIdEarningService::isRawRevenueMyId($earning->my_id_code)) {
+                            $linkedTask = $rawTasksMap->get($earning->completed_task_id);
+                            if (!$linkedTask) {
+                                $newUsd = 0.0;
+                                $newRate = 0.0;
+                                $newBdt = 0.0;
+                            } else {
+                                $newUsd = round(max(0.0, (float) ($linkedTask->revenue ?? 0)), 4);
+                                $newRate = round((float) $globalUsdBdtRate, 2);
+                                $newBdt = round($newUsd * $newRate, 2);
+                            }
+                        } else {
+                            $resolved = static::resolveRuleAmountForTask($earning);
+                            $newUsd = round((float) $resolved['payout_usd'], 4);
+                            $newBdt = round((float) $resolved['payout_bdt'], 2);
+                            $newRate = round((float) $resolved['usd_bdt_rate'], 2);
+                        }
 
                         $oldUsd = round((float) ($earning->payout_usd ?? 0), 4);
                         $oldBdt = round((float) ($earning->payout_bdt ?? 0), 2);
                         $oldRate = $hasRateCol ? round((float) ($earning->usd_bdt_rate ?? 0), 2) : 0.0;
-
-                        $newUsd = round((float) $resolved['payout_usd'], 4);
-                        $newBdt = round((float) $resolved['payout_bdt'], 2);
-                        $newRate = round((float) $resolved['usd_bdt_rate'], 2);
 
                         $usdChanged = abs($oldUsd - $newUsd) >= 0.0001;
                         $bdtChanged = abs($oldBdt - $newBdt) >= 0.01;

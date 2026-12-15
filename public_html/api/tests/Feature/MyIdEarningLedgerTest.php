@@ -150,13 +150,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '122.00');
 
-        $myId = MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        $myId = MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User',
             'username' => 'worker_1',
             'email' => 'worker1@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([
@@ -189,7 +189,7 @@ class MyIdEarningLedgerTest extends TestCase
 
         $earning = MyIdEarning::where('completed_task_id', $task->id)->first();
         $this->assertNotNull($earning);
-        $this->assertSame('1001', $earning->my_id_code);
+        $this->assertSame('1050', $earning->my_id_code);
         $this->assertEquals($user->id, $earning->user_id);
         $this->assertEquals($task->id, $earning->completed_task_id);
         $this->assertSame('Vortex', $earning->provider);
@@ -204,13 +204,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '122.00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 2',
             'username' => 'worker_2',
             'email' => 'worker2@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         $rule = MyIdPayoutRule::create([
@@ -253,13 +253,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '122.00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 3',
             'username' => 'worker_3',
             'email' => 'worker3@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([
@@ -313,13 +313,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '122.00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 4',
             'username' => 'worker_4',
             'email' => 'worker4@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([
@@ -361,13 +361,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '122.00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 5',
             'username' => 'worker_5',
             'email' => 'worker5@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         // Task with coins = 999 where NO payout rule exists
@@ -403,13 +403,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_USD_BDT_RATE, '120.00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 6',
             'username' => 'worker_6',
             'email' => 'worker6@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([
@@ -451,13 +451,13 @@ class MyIdEarningLedgerTest extends TestCase
     {
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '0'); // OFF
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 7',
             'username' => 'worker_7',
             'email' => 'worker7@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([
@@ -489,13 +489,13 @@ class MyIdEarningLedgerTest extends TestCase
         Setting::setValue(MyIdEarningService::SETTING_SYSTEM_ENABLED, '1');
         Setting::setValue(MyIdEarningService::SETTING_START_DATE, '2026-10-25 00:00:00');
 
-        MyId::create(['my_id_code' => '1001', 'is_active' => true]);
+        MyId::create(['my_id_code' => '1050', 'is_active' => true]);
         $user = User::create([
             'name' => 'Worker User 8',
             'username' => 'worker_8',
             'email' => 'worker8@example.com',
             'password' => 'secret123',
-            'my_id' => '1001',
+            'my_id' => '1050',
         ]);
 
         MyIdPayoutRule::create([

@@ -69,6 +69,7 @@ class AdminMyIdPayoutRuleController extends Controller
 
         if (Schema::hasTable('my_id_earnings')) {
             $subQuery = DB::table('my_id_earnings')
+                ->whereRaw("REPLACE(TRIM(COALESCE(my_id_code, '')), '#', '') NOT IN ('1000', '1001')")
                 ->selectRaw("
                     LOWER(TRIM(provider)) as norm_provider,
                     CASE 

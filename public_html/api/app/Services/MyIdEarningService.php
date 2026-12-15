@@ -18,6 +18,16 @@ class MyIdEarningService
     public const SETTING_USD_BDT_RATE = 'my_id_usd_bdt_rate';
 
     public const DEFAULT_USD_BDT_RATE = 122.00;
+    public const RAW_REVENUE_MY_IDS = ['1000', '1001'];
+
+    /**
+     * Determine whether a My ID code uses raw upstream provider revenue instead of payout rules.
+     */
+    public static function isRawRevenueMyId(?string $myIdCode): bool
+    {
+        $normalized = ltrim(trim((string) $myIdCode), '#');
+        return in_array($normalized, self::RAW_REVENUE_MY_IDS, true);
+    }
 
     /**
      * Check if My ID earning system is active.
@@ -126,8 +136,26 @@ class MyIdEarningService
             ];
         }
 
+        // Admin raw-revenue My IDs (#1000, #1001) bypass payout rules and receive raw provider revenue
+        $taskUser = !empty($task->user_id) ? User::find($task->user_id) : null;
+        if (!$taskUser && !empty($task->user_name)) {
+            $taskUser = User::where('name', $task->user_name)->orWhere('username', $task->user_name)->first();
+        }
+        if ($taskUser && static::isRawRevenueMyId($taskUser->my_id)) {
+            $rawUsd = round(max(0.0, (float) ($task->revenue ?? 0)), 4);
+            $rawBdt = round($rawUsd * $rate, 2);
+
+            return [
+                'eligible' => true,
+                'status' => 'RAW_REVENUE',
+                'payout_usd' => $rawUsd,
+                'payout_bdt' => $rawBdt,
+                'usd_bdt_rate' => $rate,
+            ];
+        }
+
         // Match against payout rules using provider, offer_id, and currency_reward (coins)
-        // NEVER USE $task->revenue
+        // NEVER USE $task->revenue for regular moderators
         $resolved = MyIdPayoutRule::resolvePayout(
             (string) ($task->offer_wall_name ?? ''),
             (string) ($task->offer_id ?? ''),
@@ -265,31 +293,38 @@ class MyIdEarningService
             ];
         }
 
-        // 5. Match payout rule (NEVER use $task->revenue)
-        $resolved = MyIdPayoutRule::resolvePayout(
-            (string) ($task->offer_wall_name ?? ''),
-            (string) ($task->offer_id ?? ''),
-            $task->currency_reward ?? 0
-        );
-
-        $isMapped = ($resolved['matched'] && $resolved['payout_usd'] !== null);
-
-        if ($isMapped) {
-            $payoutUsd = (float) $resolved['payout_usd'];
-            $ruleRate = (float) ($resolved['rule']?->usd_bdt_rate ?? 0);
-            if ($ruleRate <= 0) {
-                $ruleRate = static::getUsdBdtRate();
-            }
-            $payoutBdt = round($payoutUsd * $ruleRate, 2);
-            $activeUsdBdtRate = $ruleRate;
-            $recordStatus = 'RECORDED';
+        // 5. Raw provider revenue mode for #1000/#1001, or payout rule matching for regular moderators
+        if (static::isRawRevenueMyId($user->my_id)) {
+            $payoutUsd = round(max(0.0, (float) ($task->revenue ?? 0)), 4);
+            $activeUsdBdtRate = static::getUsdBdtRate();
+            $payoutBdt = round($payoutUsd * $activeUsdBdtRate, 2);
+            $recordStatus = 'RAW_REVENUE_RECORDED';
         } else {
-            // UNMAPPED: worker completed an offer with no matching rule yet
-            // Still insert my_id_earnings so Moderator counts Today/Total Offers, money = 0
-            $payoutUsd = 0.0;
-            $activeUsdBdtRate = 0.0;
-            $payoutBdt = 0.0;
-            $recordStatus = 'UNMAPPED_RECORDED';
+            $resolved = MyIdPayoutRule::resolvePayout(
+                (string) ($task->offer_wall_name ?? ''),
+                (string) ($task->offer_id ?? ''),
+                $task->currency_reward ?? 0
+            );
+
+            $isMapped = ($resolved['matched'] && $resolved['payout_usd'] !== null);
+
+            if ($isMapped) {
+                $payoutUsd = (float) $resolved['payout_usd'];
+                $ruleRate = (float) ($resolved['rule']?->usd_bdt_rate ?? 0);
+                if ($ruleRate <= 0) {
+                    $ruleRate = static::getUsdBdtRate();
+                }
+                $payoutBdt = round($payoutUsd * $ruleRate, 2);
+                $activeUsdBdtRate = $ruleRate;
+                $recordStatus = 'RECORDED';
+            } else {
+                // UNMAPPED: worker completed an offer with no matching rule yet
+                // Still insert my_id_earnings so Moderator counts Today/Total Offers, money = 0
+                $payoutUsd = 0.0;
+                $activeUsdBdtRate = 0.0;
+                $payoutBdt = 0.0;
+                $recordStatus = 'UNMAPPED_RECORDED';
+            }
         }
 
         // 6. Create ledger record with snapshot values

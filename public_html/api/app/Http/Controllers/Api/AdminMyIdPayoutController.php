@@ -7,6 +7,7 @@ use App\Models\MyId;
 use App\Models\MyIdPayout;
 use App\Models\Setting;
 use App\Services\MonthlyPayoutLedgerService;
+use App\Services\MyIdEarningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -177,6 +178,7 @@ class AdminMyIdPayoutController extends Controller
                 'id' => $p->id,
                 'my_id_code' => $p->my_id_code,
                 'friendly_name' => $myIdRec?->friendly_name,
+                'is_raw_revenue' => MyIdEarningService::isRawRevenueMyId($p->my_id_code),
                 'payout_month' => $p->payout_month,
                 'total_offers' => $p->total_offers,
                 'offers_usd' => $offersUsd,
