@@ -337,7 +337,17 @@ class RawRevenueAdminMyIdsTest extends TestCase
         $this->assertEquals('RECORDED', $res1020['status']);
         $this->assertEquals(0.15, $res1020['payout_usd']);
 
-        // Set rule to 0 -> 1020 drops to 0, while 1000 & 1001 remain locked at raw revenue
+        // While rule is $0.15: leaderboard shows rule-based $0.15 for #1000 and #1001 (NOT $2.75 / $3.40)
+        $this->actingAs($this->mod1020, 'api');
+        $lbWhileRuleActive = $this->withHeader('Authorization', 'Bearer ' . $this->mod1020Token)
+            ->getJson('/api/moderator/dashboard')
+            ->assertOk();
+        $boardByCode = collect($lbWhileRuleActive->json('data.team_leaderboard'))->keyBy('my_id_code');
+        $this->assertEquals(0.15, $boardByCode['1000']['total_income_usd']);
+        $this->assertEquals(0.15, $boardByCode['#1001']['total_income_usd']);
+        $this->assertEquals(0.15, $boardByCode['1020']['total_income_usd']);
+
+        // Set rule to 0 -> 1020 drops to 0 (and leaderboard shows 0.00 for all), while 1000 & 1001 own earnings stay at raw revenue
         $this->actingAs($this->admin, 'api');
         $this->withHeader('Authorization', 'Bearer ' . $this->adminToken)
             ->patchJson("/api/admin/my-id-payout-rules/{$rule->id}", ['user_payout_usd' => 0])
@@ -347,7 +357,17 @@ class RawRevenueAdminMyIdsTest extends TestCase
         $this->assertEquals(3.40, (float) $res1001['earning']->fresh()->payout_usd);
         $this->assertEquals(0.0, (float) $res1020['earning']->fresh()->payout_usd);
 
+        // #1000 own panel dashboard still shows raw $2.75 even though leaderboard shows $0.00
+        $this->actingAs($this->mod1000, 'api');
+        $ownDash1000 = $this->withHeader('Authorization', 'Bearer ' . $this->mod1000Token)
+            ->getJson('/api/moderator/dashboard')
+            ->assertOk();
+        $this->assertEquals(2.75, $ownDash1000->json('data.summary.total_usd_earn'));
+        $zeroBoardByCode = collect($ownDash1000->json('data.team_leaderboard'))->keyBy('my_id_code');
+        $this->assertEquals(0.0, $zeroBoardByCode['1000']['total_income_usd']);
+
         // Rule completion count excludes #1000 and #1001 (only 1020 counted = 1)
+        $this->actingAs($this->admin, 'api');
         $rulesRes = $this->withHeader('Authorization', 'Bearer ' . $this->adminToken)
             ->getJson('/api/admin/my-id-payout-rules');
         $rulesRes->assertOk();
@@ -415,13 +435,14 @@ class RawRevenueAdminMyIdsTest extends TestCase
         $dash1000->assertOk()
             ->assertJsonPath('data.summary.total_usd_earn', 6);
 
-        // Regular moderator #1020 cannot see #1000 on dashboard, leaderboard, or payouts
+        // Regular moderator #1020 cannot see #1000's private earnings on dashboard or raw revenue on leaderboard
         $this->actingAs($this->mod1020, 'api');
         $dash1020 = $this->withHeader('Authorization', 'Bearer ' . $this->mod1020Token)
             ->getJson('/api/moderator/dashboard?month=2026-11');
         $dash1020->assertOk()
             ->assertJsonPath('data.summary.total_usd_earn', 0);
-        $this->assertNotContains('1000', collect($dash1020->json('data.team_leaderboard'))->pluck('my_id_code')->all());
+        $lb1000 = collect($dash1020->json('data.team_leaderboard'))->firstWhere('my_id_code', '1000');
+        $this->assertTrue($lb1000 === null || (float) $lb1000['total_income_usd'] === 0.0);
 
         // Chargeback / deleted CompletedTask safety -> sets to 0.00 without exception
         $novTask->delete();

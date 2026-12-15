@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MyId;
+use App\Models\MyIdPayoutRule;
 use App\Models\MyIdProviderPayoutSetting;
 use App\Models\User;
+use App\Services\MyIdEarningService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -393,7 +395,8 @@ class ModeratorDashboardController extends Controller
             ->all();
 
         // 4. "Monthly Team Leaderboard (UTC)" & "My Rank"
-        // Exclude Admin My IDs (#1000, #1001) at query level; order by Total Income (USD) first, then Total Offers
+        // Include ALL My IDs (including #1000, #1001). For #1000/#1001, score using MyIdPayoutRule
+        // (matching regular team rules) rather than raw upstream provider revenue.
         $allTeamsSub = DB::table('my_id_earnings')
             ->where(function ($q) use ($currentMonth) {
                 $q->where('completed_at', 'like', $currentMonth . '%')
@@ -403,7 +406,6 @@ class ModeratorDashboardController extends Controller
             })
             ->whereNotNull('my_id_code')
             ->where('my_id_code', '!=', '')
-            ->whereRaw("REPLACE(TRIM(my_id_code), '#', '') NOT IN ('1000', '1001')")
             ->selectRaw("
                 TRIM(my_id_code) as t_code,
                 COALESCE(payout_usd, 0) as t_usd,
@@ -423,6 +425,9 @@ class ModeratorDashboardController extends Controller
             ->orderByDesc('completed_offers')
             ->get();
 
+        // Compute rule-based leaderboard totals for #1000 and #1001 without exposing raw revenue
+        $ruleBasedAdminTeamStats = $this->buildRuleBasedLeaderboardStatsForRawAdminIds($currentMonth);
+
         $teamFriendlyNames = [];
         $activeMyIdsCount = 0;
         if (Schema::hasTable('my_ids')) {
@@ -432,9 +437,61 @@ class ModeratorDashboardController extends Controller
                 ->all();
             $activeMyIdsCount = DB::table('my_ids')
                 ->where('is_active', true)
-                ->whereRaw("REPLACE(TRIM(my_id_code), '#', '') NOT IN ('1000', '1001')")
                 ->count();
         }
+
+        $computedTeamsByCode = [];
+        foreach ($rankedTeams as $team) {
+            $code = (string) $team->my_id_code;
+            $friendly = $teamFriendlyNames[$code] ?? null;
+            $teamName = !empty($friendly) ? $friendly : $code;
+
+            if (MyIdEarningService::isRawRevenueMyId($code)) {
+                $ruleStat = $ruleBasedAdminTeamStats[$code] ?? ['offers' => 0, 'usd' => 0.0, 'bdt' => 0.0];
+                $offers = (int) $ruleStat['offers'];
+                $usd = (float) $ruleStat['usd'];
+                $bdt = (float) $ruleStat['bdt'];
+            } else {
+                $offers = (int) $team->completed_offers;
+                $usd = (float) $team->total_usd;
+                $bdt = (float) $team->total_bdt;
+            }
+
+            $computedTeamsByCode[$code] = [
+                'my_id_code' => $code,
+                'team_name' => $teamName,
+                'total_offers' => $offers,
+                'total_usd' => $usd,
+                'total_bdt' => $bdt,
+            ];
+        }
+
+        // Also include #1000/#1001 if they had completed_tasks this month without my_id_earnings rows yet
+        foreach ($ruleBasedAdminTeamStats as $adminCode => $ruleStat) {
+            if (!isset($computedTeamsByCode[$adminCode]) && $ruleStat['offers'] > 0) {
+                $friendly = $teamFriendlyNames[$adminCode] ?? null;
+                $computedTeamsByCode[$adminCode] = [
+                    'my_id_code' => $adminCode,
+                    'team_name' => !empty($friendly) ? $friendly : $adminCode,
+                    'total_offers' => (int) $ruleStat['offers'],
+                    'total_usd' => (float) $ruleStat['usd'],
+                    'total_bdt' => (float) $ruleStat['bdt'],
+                ];
+            }
+        }
+
+        $sortedTeams = array_values($computedTeamsByCode);
+        usort($sortedTeams, function (array $a, array $b): int {
+            $usdCmp = $b['total_usd'] <=> $a['total_usd'];
+            if ($usdCmp !== 0) {
+                return $usdCmp;
+            }
+            $offersCmp = $b['total_offers'] <=> $a['total_offers'];
+            if ($offersCmp !== 0) {
+                return $offersCmp;
+            }
+            return strcmp($a['my_id_code'], $b['my_id_code']);
+        });
 
         $allRankedTeams = [];
         $rankCounter = 1;
@@ -444,14 +501,12 @@ class ModeratorDashboardController extends Controller
         $myMonthlyBdt = 0.0;
         $myRankPosition = null;
 
-        foreach ($rankedTeams as $team) {
-            $code = (string) $team->my_id_code;
+        foreach ($sortedTeams as $team) {
+            $code = (string) $team['my_id_code'];
             $isOwn = ($code === $myIdCode);
-            $friendly = $teamFriendlyNames[$code] ?? null;
-            $teamName = !empty($friendly) ? $friendly : $code;
-            $offers = (int) $team->completed_offers;
-            $usd = (float) $team->total_usd;
-            $bdt = (float) $team->total_bdt;
+            $offers = (int) $team['total_offers'];
+            $usd = (float) $team['total_usd'];
+            $bdt = (float) $team['total_bdt'];
 
             if ($isOwn) {
                 $foundMyRank = true;
@@ -464,7 +519,7 @@ class ModeratorDashboardController extends Controller
             $allRankedTeams[] = [
                 'rank' => $rankCounter,
                 'my_id_code' => $code,
-                'team_name' => $teamName,
+                'team_name' => $team['team_name'],
                 'total_offers' => $offers,
                 'total_income_usd' => round($usd, 2),
                 'total_income_bdt' => round($bdt, 2),
@@ -582,5 +637,111 @@ class ModeratorDashboardController extends Controller
                 ],
             ],
         ]);
+    }
+
+    /**
+     * Calculate monthly leaderboard totals for #1000 and #1001 strictly using
+     * MyIdPayoutRule resolution (never raw upstream provider revenue).
+     *
+     * @return array<string, array{offers: int, usd: float, bdt: float}>
+     */
+    private function buildRuleBasedLeaderboardStatsForRawAdminIds(string $currentMonth): array
+    {
+        $stats = [];
+        $hasRulesTable = Schema::hasTable('my_id_payout_rules');
+        $hasCompletedTasks = Schema::hasTable('completed_tasks');
+        $globalRate = MyIdEarningService::getUsdBdtRate();
+
+        $rawEarnings = DB::table('my_id_earnings')
+            ->where(function ($q) use ($currentMonth) {
+                $q->where('completed_at', 'like', $currentMonth . '%')
+                  ->orWhere(function ($q2) use ($currentMonth) {
+                      $q2->whereNull('completed_at')->where('created_at', 'like', $currentMonth . '%');
+                  });
+            })
+            ->whereNotNull('my_id_code')
+            ->where('my_id_code', '!=', '')
+            ->whereRaw("REPLACE(TRIM(my_id_code), '#', '') IN ('1000', '1001')")
+            ->get(['my_id_code', 'completed_task_id', 'provider', 'offer_id', 'coin_amount']);
+
+        $taskIds = $rawEarnings->pluck('completed_task_id')->filter()->unique()->values()->all();
+        $linkedTasks = ($hasCompletedTasks && $taskIds !== [])
+            ? DB::table('completed_tasks')->whereIn('id', $taskIds)->get()->keyBy('id')
+            : collect();
+
+        $seenTaskIds = [];
+
+        foreach ($rawEarnings as $row) {
+            $code = trim((string) $row->my_id_code);
+            $task = $row->completed_task_id ? $linkedTasks->get($row->completed_task_id) : null;
+            if ($row->completed_task_id) {
+                $seenTaskIds[(int) $row->completed_task_id] = true;
+            }
+
+            $provider = (string) ($task->offer_wall_name ?? $row->provider ?? '');
+            $offerId = $task->offer_id ?? $row->offer_id;
+            $coins = (float) ($task->currency_reward ?? $row->coin_amount ?? 0);
+
+            $usd = 0.0;
+            $bdt = 0.0;
+            if ($hasRulesTable) {
+                $resolved = MyIdPayoutRule::resolvePayout($provider, $offerId !== null ? (string) $offerId : null, $coins);
+                if (!empty($resolved['matched'])) {
+                    $usd = round(max(0.0, (float) ($resolved['payout_usd'] ?? 0)), 4);
+                    $rate = (float) ($resolved['usd_bdt_rate'] ?? $globalRate);
+                    $bdt = round($usd * ($rate > 0 ? $rate : $globalRate), 2);
+                }
+            }
+
+            $stats[$code] ??= ['offers' => 0, 'usd' => 0.0, 'bdt' => 0.0];
+            $stats[$code]['offers'] += 1;
+            $stats[$code]['usd'] += $usd;
+            $stats[$code]['bdt'] += $bdt;
+        }
+
+        // Also account for any current-month completed_tasks of #1000/#1001 not yet present in my_id_earnings
+        if ($hasCompletedTasks && Schema::hasColumn('users', 'my_id')) {
+            $unlinkedTasks = DB::table('completed_tasks')
+                ->join('users', 'users.id', '=', 'completed_tasks.user_id')
+                ->leftJoin('my_id_earnings', 'completed_tasks.id', '=', 'my_id_earnings.completed_task_id')
+                ->whereNull('my_id_earnings.id')
+                ->whereRaw("REPLACE(TRIM(COALESCE(users.my_id, '')), '#', '') IN ('1000', '1001')")
+                ->where('completed_tasks.created_at', 'like', $currentMonth . '%')
+                ->get([
+                    'completed_tasks.id as task_id',
+                    'completed_tasks.offer_wall_name',
+                    'completed_tasks.offer_id',
+                    'completed_tasks.currency_reward',
+                    'users.my_id as user_my_id',
+                ]);
+
+            foreach ($unlinkedTasks as $task) {
+                if (isset($seenTaskIds[(int) $task->task_id])) {
+                    continue;
+                }
+                $code = trim((string) $task->user_my_id);
+                $usd = 0.0;
+                $bdt = 0.0;
+                if ($hasRulesTable) {
+                    $resolved = MyIdPayoutRule::resolvePayout(
+                        (string) ($task->offer_wall_name ?? ''),
+                        $task->offer_id !== null ? (string) $task->offer_id : null,
+                        (float) ($task->currency_reward ?? 0)
+                    );
+                    if (!empty($resolved['matched'])) {
+                        $usd = round(max(0.0, (float) ($resolved['payout_usd'] ?? 0)), 4);
+                        $rate = (float) ($resolved['usd_bdt_rate'] ?? $globalRate);
+                        $bdt = round($usd * ($rate > 0 ? $rate : $globalRate), 2);
+                    }
+                }
+
+                $stats[$code] ??= ['offers' => 0, 'usd' => 0.0, 'bdt' => 0.0];
+                $stats[$code]['offers'] += 1;
+                $stats[$code]['usd'] += $usd;
+                $stats[$code]['bdt'] += $bdt;
+            }
+        }
+
+        return $stats;
     }
 }

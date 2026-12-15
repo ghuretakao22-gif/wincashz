@@ -534,20 +534,32 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
         $this->assertGreaterThanOrEqual(1, $sync['synced_cycles']);
     }
 
-    public function test_admin_my_ids_1000_and_1001_are_excluded_from_all_leaderboards(): void
+    public function test_admin_my_ids_1000_and_1001_appear_on_leaderboards_using_payout_rules(): void
     {
         MyId::create(['my_id_code' => '1000', 'friendly_name' => 'Zahidul', 'is_active' => true]);
         MyId::create(['my_id_code' => '#1001', 'friendly_name' => 'Hasan', 'is_active' => true]);
         MyId::create(['my_id_code' => '1020', 'friendly_name' => 'RunnerUp', 'is_active' => true]);
 
+        // Active rule for notik (100 coins) pays $5.00 USD
+        MyIdPayoutRule::create([
+            'provider' => 'notik',
+            'offer_id' => null,
+            'offer_name' => 'Rule Notik',
+            'coin_amount' => 100,
+            'user_payout_usd' => 5.00,
+            'usd_bdt_rate' => 122.00,
+            'is_active' => true,
+        ]);
+
         $now = Carbon::now('UTC');
 
-        // #1000 and #1001 have the highest earnings
+        // #1000 and #1001 have high raw revenue in my_id_earnings ($999 / $500)
         MyIdEarning::create([
             'my_id_code' => '1000',
             'user_id' => $this->worker->id,
             'completed_task_id' => 901,
             'provider' => 'notik',
+            'coin_amount' => 100,
             'payout_usd' => 999.00,
             'usd_bdt_rate' => 122.00,
             'payout_bdt' => 121878.00,
@@ -559,18 +571,20 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
             'user_id' => $this->worker->id,
             'completed_task_id' => 902,
             'provider' => 'notik',
+            'coin_amount' => 100,
             'payout_usd' => 500.00,
             'usd_bdt_rate' => 122.00,
             'payout_bdt' => 61000.00,
             'completed_at' => $now,
         ]);
 
-        // Regular moderators 1010 and 1020
+        // Regular moderators 1010 ($25) and 1020 ($10)
         MyIdEarning::create([
             'my_id_code' => '1010',
             'user_id' => $this->worker->id,
             'completed_task_id' => 903,
             'provider' => 'notik',
+            'coin_amount' => 500,
             'payout_usd' => 25.00,
             'usd_bdt_rate' => 122.00,
             'payout_bdt' => 3050.00,
@@ -582,6 +596,7 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
             'user_id' => $this->worker->id,
             'completed_task_id' => 904,
             'provider' => 'notik',
+            'coin_amount' => 200,
             'payout_usd' => 10.00,
             'usd_bdt_rate' => 122.00,
             'payout_bdt' => 1220.00,
@@ -595,19 +610,23 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
         $res->assertOk();
 
         $board = $res->json('data.team_leaderboard');
-        $codes = collect($board)->pluck('my_id_code')->all();
+        $byCode = collect($board)->keyBy('my_id_code');
 
-        $this->assertNotContains('1000', $codes);
-        $this->assertNotContains('#1000', $codes);
-        $this->assertNotContains('1001', $codes);
-        $this->assertNotContains('#1001', $codes);
+        // #1000 and #1001 appear on the leaderboard with rule-based score ($5.00), NOT $999 / $500
+        $this->assertTrue($byCode->has('1000'));
+        $this->assertTrue($byCode->has('#1001'));
+        $this->assertEquals(5.00, $byCode['1000']['total_income_usd']);
+        $this->assertEquals(610.00, $byCode['1000']['total_income_bdt']);
+        $this->assertEquals(5.00, $byCode['#1001']['total_income_usd']);
 
-        // Top non-admin My ID (1010) must be Rank #1, 1020 must be Rank #2
-        $this->assertCount(2, $board);
+        // Sequential ranks sorted cleanly: 1010 ($25) -> #1, 1020 ($10) -> #2, #1001/#1000 ($5) -> #3/#4
+        $this->assertCount(4, $board);
         $this->assertEquals(1, $board[0]['rank']);
         $this->assertEquals('1010', $board[0]['my_id_code']);
         $this->assertEquals(2, $board[1]['rank']);
         $this->assertEquals('1020', $board[1]['my_id_code']);
+        $this->assertEquals(3, $board[2]['rank']);
+        $this->assertEquals(4, $board[3]['rank']);
         $this->assertEquals(1, $res->json('data.my_rank.rank'));
     }
 }
