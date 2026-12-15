@@ -34,17 +34,32 @@ class MonthlyPayoutLedgerService
         $discovered = [];
 
         if (Schema::hasTable('offerwalls')) {
-            $walls = DB::table('offerwalls')->get(['slug', 'name']);
-            foreach ($walls as $wall) {
-                $raw = trim((string) ($wall->slug ?: $wall->name ?: ''));
-                if ($raw !== '') {
-                    $key = static::normalizeProviderKey($raw);
-                    $discovered[$key] = trim((string) ($wall->name ?: $raw));
+            $offerwallCols = Schema::getColumnListing('offerwalls');
+            $candidateCols = ['slug', 'postback_slug', 'provider', 'code', 'name', 'title'];
+            $selectCols = array_values(array_intersect($candidateCols, $offerwallCols));
+
+            if (!empty($selectCols)) {
+                $walls = DB::table('offerwalls')->get($selectCols);
+                foreach ($walls as $wall) {
+                    $raw = trim((string) (
+                        ($wall->slug ?? null)
+                        ?: ($wall->postback_slug ?? null)
+                        ?: ($wall->provider ?? null)
+                        ?: ($wall->code ?? null)
+                        ?: ($wall->name ?? null)
+                        ?: ($wall->title ?? null)
+                        ?: ''
+                    ));
+                    if ($raw !== '') {
+                        $key = static::normalizeProviderKey($raw);
+                        $display = trim((string) (($wall->name ?? null) ?: ($wall->title ?? null) ?: $raw));
+                        $discovered[$key] = $display !== '' ? $display : $raw;
+                    }
                 }
             }
         }
 
-        if (Schema::hasTable('my_id_earnings')) {
+        if (Schema::hasTable('my_id_earnings') && Schema::hasColumn('my_id_earnings', 'provider')) {
             $providers = DB::table('my_id_earnings')
                 ->whereNotNull('provider')
                 ->where('provider', '!=', '')
@@ -59,7 +74,7 @@ class MonthlyPayoutLedgerService
             }
         }
 
-        if (Schema::hasTable('my_id_payout_rules')) {
+        if (Schema::hasTable('my_id_payout_rules') && Schema::hasColumn('my_id_payout_rules', 'provider')) {
             $ruleProviders = DB::table('my_id_payout_rules')
                 ->whereNotNull('provider')
                 ->where('provider', '!=', '')

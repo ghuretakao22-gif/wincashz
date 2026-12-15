@@ -510,4 +510,27 @@ class MonthlyNet30AndExtraEarnTest extends TestCase
 
         $this->artisan('payouts:sync-monthly-net30')->assertExitCode(0);
     }
+
+    public function test_discover_providers_and_sync_succeed_when_offerwalls_has_no_slug_column(): void
+    {
+        Schema::dropIfExists('offerwalls');
+        Schema::create('offerwalls', function (Blueprint $table): void {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        DB::table('offerwalls')->insert([
+            'name' => 'Notik',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $providers = MonthlyPayoutLedgerService::discoverProviders();
+        $this->assertTrue($providers->has('notik'));
+        $this->assertEquals('Notik', $providers->get('notik')->provider_name);
+
+        $sync = MonthlyPayoutLedgerService::syncMonthlyCycles();
+        $this->assertGreaterThanOrEqual(1, $sync['synced_cycles']);
+    }
 }
