@@ -17,12 +17,17 @@ class MyId extends Model
         'label',
         'friendly_name',
         'is_active',
+        'saved_payment_method',
+        'saved_payment_details',
+        'payment_method_updated_at',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'saved_payment_details' => 'array',
+            'payment_method_updated_at' => 'datetime',
         ];
     }
 

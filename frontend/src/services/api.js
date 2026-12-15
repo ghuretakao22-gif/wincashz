@@ -317,18 +317,34 @@ export const api = {
   getAdminModeratorNotice: () => apiRequest('/admin/moderator-notice'),
   updateAdminModeratorNotice: (data) => apiRequest('/admin/moderator-notice', { method: 'POST', body: JSON.stringify(data) }),
 
-  // Moderator Payouts
+  // Moderator Payouts & Saved Payment Method
   getModeratorPayouts: (params = {}) => {
     return apiRequest(`/moderator/payouts${cleanQueryParams(params)}`);
   },
   submitModeratorPayout: (data) => apiRequest('/moderator/payouts', { method: 'POST', body: JSON.stringify(data) }),
+  getModeratorPaymentMethod: () => apiRequest('/moderator/payment-method'),
+  saveModeratorPaymentMethod: (data) => apiRequest('/moderator/payment-method', { method: 'PUT', body: JSON.stringify(data) }),
 
-  // Admin My ID Payouts
+  // Admin My ID Payouts (Monthly Net-30/Net-60 Settlement Desk)
   getAdminMyIdPayouts: (params = {}) => {
     return apiRequest(`/admin/my-id-payouts${cleanQueryParams(params)}`);
   },
+  markAdminMyIdPayoutPaid: (id, data = {}) => apiRequest(`/admin/my-id-payouts/${id}/mark-paid`, { method: 'POST', body: JSON.stringify(data) }),
+  revertAdminMyIdPayoutUnpaid: (id) => apiRequest(`/admin/my-id-payouts/${id}/revert-unpaid`, { method: 'POST' }),
   updateAdminMyIdPayoutStatus: (id, data) => apiRequest(`/admin/my-id-payouts/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
   getAdminMyIdPayoutSettings: () => apiRequest('/admin/my-id-payouts/settings'),
-  updateAdminMyIdPayoutSettings: (data) => apiRequest('/admin/my-id-payouts/settings', { method: 'PATCH', body: JSON.stringify(data) }),
+  updateAdminMyIdPayoutSettings: (data) => apiRequest(`/admin/my-id-payouts/settings`, { method: 'PATCH', body: JSON.stringify(data) }),
+
+  // Admin Extra Earn Adjustments
+  getAdminExtraEarnings: (params = {}) => {
+    return apiRequest(`/admin/my-id-extra-earnings${cleanQueryParams(params)}`);
+  },
+  createAdminExtraEarning: (data) => apiRequest('/admin/my-id-extra-earnings', { method: 'POST', body: JSON.stringify(data) }),
+  updateAdminExtraEarning: (id, data) => apiRequest(`/admin/my-id-extra-earnings/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteAdminExtraEarning: (id) => apiRequest(`/admin/my-id-extra-earnings/${id}`, { method: 'DELETE' }),
+
+  // Admin Offerwall Provider Payout Terms (Net-30 / Net-60) & Wall Holds
+  getAdminProviderPayoutSettings: () => apiRequest('/admin/provider-payout-settings'),
+  updateAdminProviderPayoutSetting: (providerKey, data) => apiRequest(`/admin/provider-payout-settings/${encodeURIComponent(providerKey)}`, { method: 'PATCH', body: JSON.stringify(data) }),
 };
 

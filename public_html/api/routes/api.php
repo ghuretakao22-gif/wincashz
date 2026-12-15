@@ -9,9 +9,11 @@ use App\Http\Controllers\Api\ModeratorController;
 use App\Http\Controllers\Api\ModeratorMyEarnController;
 use App\Http\Controllers\Api\ModeratorDashboardController;
 use App\Http\Controllers\Api\AdminMyIdController;
+use App\Http\Controllers\Api\AdminMyIdExtraEarningController;
 use App\Http\Controllers\Api\AdminMyIdPayoutRuleController;
 use App\Http\Controllers\Api\AdminMyIdSettingsController;
 use App\Http\Controllers\Api\AdminMyIdPayoutController;
+use App\Http\Controllers\Api\AdminProviderPayoutSettingController;
 use App\Http\Controllers\Api\ModeratorNoticeController;
 use App\Http\Controllers\Api\ModeratorPayoutController;
 use App\Http\Controllers\Api\ModeratorCompletedOffersController;
@@ -105,9 +107,17 @@ Route::prefix('admin')
     Route::get('/moderator-notice', [ModeratorNoticeController::class, 'getAdminNotice']);
     Route::match(['post', 'patch'], '/moderator-notice', [ModeratorNoticeController::class, 'updateAdminNotice']);
     Route::get('/my-id-payouts', [AdminMyIdPayoutController::class, 'index']);
+    Route::post('/my-id-payouts/{id}/mark-paid', [AdminMyIdPayoutController::class, 'markPaid']);
+    Route::post('/my-id-payouts/{id}/revert-unpaid', [AdminMyIdPayoutController::class, 'revertUnpaid']);
     Route::patch('/my-id-payouts/{id}/status', [AdminMyIdPayoutController::class, 'updateStatus']);
     Route::get('/my-id-payouts/settings', [AdminMyIdPayoutController::class, 'getSettings']);
     Route::match(['post', 'patch'], '/my-id-payouts/settings', [AdminMyIdPayoutController::class, 'updateSettings']);
+    Route::get('/my-id-extra-earnings', [AdminMyIdExtraEarningController::class, 'index']);
+    Route::post('/my-id-extra-earnings', [AdminMyIdExtraEarningController::class, 'store']);
+    Route::match(['put', 'patch'], '/my-id-extra-earnings/{id}', [AdminMyIdExtraEarningController::class, 'update']);
+    Route::delete('/my-id-extra-earnings/{id}', [AdminMyIdExtraEarningController::class, 'destroy']);
+    Route::get('/provider-payout-settings', [AdminProviderPayoutSettingController::class, 'index']);
+    Route::match(['put', 'patch'], '/provider-payout-settings/{providerKey}', [AdminProviderPayoutSettingController::class, 'update']);
 });
 
 Route::prefix('moderator')
@@ -123,6 +133,8 @@ Route::prefix('moderator')
         Route::get('/my-earn', [ModeratorMyEarnController::class, 'index']);
         Route::get('/payouts', [ModeratorPayoutController::class, 'index']);
         Route::post('/payouts', [ModeratorPayoutController::class, 'store']);
+        Route::get('/payment-method', [ModeratorPayoutController::class, 'getPaymentMethod']);
+        Route::put('/payment-method', [ModeratorPayoutController::class, 'savePaymentMethod']);
         Route::get('/settings', [ModeratorSettingsController::class, 'index']);
         Route::match(['post', 'patch'], '/settings', [ModeratorSettingsController::class, 'update']);
     });

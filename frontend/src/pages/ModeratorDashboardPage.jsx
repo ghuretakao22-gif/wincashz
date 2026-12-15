@@ -20,9 +20,14 @@ import {
   Award,
   Crown,
   Medal,
-  ExternalLink
+  ExternalLink,
+  Wallet,
+  Sparkles,
+  Lock,
+  AlertCircle
 } from 'lucide-react';
 import { api } from '../services/api';
+import ModeratorPaymentMethodModal from '../components/ModeratorPaymentMethodModal';
 
 export default function ModeratorDashboardPage() {
   const [data, setData] = useState({
@@ -60,6 +65,9 @@ export default function ModeratorDashboardPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 20;
 
+  // Payment Method Onboarding State
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+
   const fetchDashboard = useCallback(async (filterMode = activeFilter, custom = customMonth) => {
     setLoading(true);
     setError(null);
@@ -76,6 +84,17 @@ export default function ModeratorDashboardPage() {
       if (res && (res.status === 'success' || res.data)) {
         const payload = res.data || res;
         setData(payload);
+
+        // Auto-prompt once per session if moderator has not saved a payout method
+        if (payload.has_my_id && payload.has_payment_method === false) {
+          try {
+            if (sessionStorage.getItem('wincashz_mod_pm_dismissed') !== 'true') {
+              setShowPaymentModal(true);
+            }
+          } catch (e) {
+            setShowPaymentModal(true);
+          }
+        }
       } else {
         setError(res?.message || 'Failed to load Dashboard data');
       }
@@ -255,6 +274,33 @@ export default function ModeratorDashboardPage() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {/* Missing Payment Method Alert Bar */}
+      {data.has_my_id && data.has_payment_method === false && (
+        <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-orange-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <AlertCircle className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-amber-200">
+                Action Required: Add Your Payout Method
+              </div>
+              <p className="text-[11px] text-amber-300/80 mt-0.5">
+                Monthly Net-30/60 payouts are processed automatically. Save your bKash, Nagad, Bank, or Binance details now.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowPaymentModal(true)}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shrink-0 shadow-md hover:brightness-110"
+          >
+            <Wallet className="w-3.5 h-3.5" />
+            <span>Add Payment Method</span>
+          </button>
+        </div>
+      )}
+
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2.5 border-b border-white/5">
         <div>
@@ -452,27 +498,56 @@ export default function ModeratorDashboardPage() {
                   </td>
                 </tr>
               ) : (
-                paginatedRows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
+                paginatedRows.map((row, idx) => {
+                  const isExtra = !!row.is_extra_earn;
+                  return (
+                  <tr
+                    key={idx}
+                    className={`transition-colors ${
+                      isExtra
+                        ? 'bg-emerald-500/[0.06] hover:bg-emerald-500/[0.1] border-y border-emerald-500/20'
+                        : 'hover:bg-white/[0.02]'
+                    }`}
+                  >
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 font-semibold text-slate-200">
-                      <span className="inline-block px-2 py-0.5 rounded-md bg-white/5 border border-white/5 text-[11px]">
-                        {row.provider || '—'}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {isExtra ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-extrabold">
+                            <Sparkles className="w-3 h-3" />
+                            Extra Earn
+                          </span>
+                        ) : (
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-white/5 border border-white/5 text-[11px]">
+                            {row.provider || '—'}
+                          </span>
+                        )}
+                        {!isExtra && Number(row.payout_term_days) >= 60 && (
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-500/30 text-purple-300 text-[9px] font-bold uppercase">
+                            Net-60
+                          </span>
+                        )}
+                        {!isExtra && row.is_held && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[9px] font-bold uppercase" title={row.hold_reason || 'Wall On Hold'}>
+                            <Lock className="w-2.5 h-2.5" />
+                            Hold
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-white font-medium max-w-xs truncate" title={row.offer_name}>
                       {row.offer_name || '—'}
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right font-mono text-amber-300">
-                      {Number(row.coin || 0).toLocaleString()}
+                      {isExtra ? '—' : Number(row.coin || 0).toLocaleString()}
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right font-mono font-bold text-slate-300">
-                      {Number(row.today_offers || 0).toLocaleString()}
+                      {isExtra ? '—' : Number(row.today_offers || 0).toLocaleString()}
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right font-mono font-bold text-white">
                       {Number(row.total_offers || row.total_completed || 0).toLocaleString()}
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right font-mono text-slate-300">
-                      ${(Number(row.offer_price) || 0).toFixed(4)}
+                      {isExtra ? 'Adj.' : `$${(Number(row.offer_price) || 0).toFixed(4)}`}
                     </td>
                     <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-right font-mono font-bold text-brand-300">
                       ${(Number(row.net_usd ?? row.earnings_usd) || 0).toFixed(2)}
@@ -481,7 +556,8 @@ export default function ModeratorDashboardPage() {
                       ৳{Math.round(Number(row.net_bdt ?? row.earnings_bdt) || 0).toLocaleString()}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
 
@@ -748,6 +824,21 @@ export default function ModeratorDashboardPage() {
           </table>
         </div>
       </div>
+      {/* Saved Payment Method Onboarding Modal */}
+      <ModeratorPaymentMethodModal
+        isOpen={showPaymentModal}
+        initialMethod={data.saved_payment_method}
+        initialDetails={data.saved_payment_details}
+        onClose={() => {
+          setShowPaymentModal(false);
+          try {
+            sessionStorage.setItem('wincashz_mod_pm_dismissed', 'true');
+          } catch (e) {}
+        }}
+        onSaved={() => {
+          fetchDashboard(activeFilter, customMonth);
+        }}
+      />
     </div>
   );
 }

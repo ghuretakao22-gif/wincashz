@@ -1,46 +1,33 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  Wallet, 
-  Calendar, 
-  Coins, 
-  DollarSign, 
-  Layers, 
-  RefreshCw, 
-  AlertCircle, 
-  CheckCircle2, 
-  Clock, 
-  Hourglass, 
-  ShieldCheck, 
-  Smartphone, 
-  Building2, 
-  Send,
-  Info,
+import {
+  Wallet,
+  Calendar,
+  DollarSign,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  Hourglass,
+  ShieldCheck,
+  Smartphone,
+  Building2,
+  Coins,
   Lock,
-  ArrowRight
+  Pencil,
+  Info,
+  Sparkles,
 } from 'lucide-react';
 import { api } from '../services/api';
+import ModeratorPaymentMethodModal from '../components/ModeratorPaymentMethodModal';
 
 export default function ModeratorPayoutPage() {
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
-
-  // Core Data
   const [payoutData, setPayoutData] = useState(null);
-  const [selectedMonth, setSelectedMonth] = useState('');
-  const [months, setMonths] = useState([]);
+  const [showMethodModal, setShowMethodModal] = useState(false);
+  const [expandedHoldId, setExpandedHoldId] = useState(null);
 
-  // Form State
-  const [paymentMethod, setPaymentMethod] = useState('bkash'); // bkash, nagad, bank
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [accountHolderName, setAccountHolderName] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
-  const [bankName, setBankName] = useState('');
-  const [branchName, setBranchName] = useState('');
-  const [formError, setFormError] = useState(null);
-
-  // Format YYYY-MM label
   const formatMonthLabel = (m) => {
     if (!m) return '';
     const [year, month] = m.split('-');
@@ -49,24 +36,18 @@ export default function ModeratorPayoutPage() {
     return date.toLocaleString('en-US', { month: 'long', year: 'numeric' });
   };
 
-  const fetchPayoutDetails = useCallback(async (monthToFetch) => {
+  const fetchPayoutDetails = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = {};
-      if (monthToFetch) {
-        params.month = monthToFetch;
-      }
-      const res = await api.getModeratorPayouts(params);
+      const res = await api.getModeratorPayouts();
       if (res && res.status === 'success' && res.data) {
         setPayoutData(res.data);
-        setMonths(res.data.months || []);
-        setSelectedMonth(res.data.selected_month || '');
       } else {
-        setError(res?.message || 'Failed to load payout details.');
+        setError(res?.message || 'Failed to load payout ledger.');
       }
     } catch (err) {
-      setError(err?.message || 'Network error loading payout details.');
+      setError(err?.message || 'Network error loading payout ledger.');
     } finally {
       setLoading(false);
     }
@@ -74,654 +55,417 @@ export default function ModeratorPayoutPage() {
 
   useEffect(() => {
     fetchPayoutDetails();
-
-    // Pre-fill payout default preferences from moderator settings if configured
-    api.getModeratorSettings()
-      .then((res) => {
-        const pref = res?.data?.payout_preferences;
-        if (pref) {
-          if (pref.default_method) setPaymentMethod(pref.default_method);
-          if (pref.account_number) {
-            setMobileNumber(pref.account_number);
-            setAccountNumber(pref.account_number);
-          }
-          if (pref.account_holder_name) setAccountHolderName(pref.account_holder_name);
-          if (pref.bank_name) setBankName(pref.bank_name);
-          if (pref.branch_name) setBranchName(pref.branch_name);
-        }
-      })
-      .catch(() => {});
   }, [fetchPayoutDetails]);
 
-  const handleMonthChange = (e) => {
-    const newMonth = e.target.value;
-    setSelectedMonth(newMonth);
-    fetchPayoutDetails(newMonth);
-    setSuccessMsg(null);
-    setFormError(null);
-  };
-
-  const handleSubmitRequest = async (e) => {
-    e.preventDefault();
-    setFormError(null);
-    setSuccessMsg(null);
-
-    // Frontend validations
-    if (paymentMethod === 'bkash' || paymentMethod === 'nagad') {
-      const cleanNum = mobileNumber.trim();
-      if (!cleanNum) {
-        setFormError(`Please enter your ${paymentMethod === 'bkash' ? 'bKash' : 'Nagad'} mobile number.`);
-        return;
-      }
-      if (cleanNum.length < 11 || !/^[0-9+\s-]+$/.test(cleanNum)) {
-        setFormError('Please enter a valid 11-digit mobile number.');
-        return;
-      }
-    } else if (paymentMethod === 'bank') {
-      if (!accountHolderName.trim()) {
-        setFormError('Account holder name is required.');
-        return;
-      }
-      if (!accountNumber.trim()) {
-        setFormError('Bank account number is required.');
-        return;
-      }
-      if (!bankName.trim()) {
-        setFormError('Bank name is required.');
-        return;
-      }
-    }
-
-    setSubmitting(true);
-    try {
-      const payload = {
-        month: selectedMonth,
-        payment_method: paymentMethod,
-      };
-
-      if (paymentMethod === 'bkash' || paymentMethod === 'nagad') {
-        payload.mobile_number = mobileNumber.trim();
-      } else if (paymentMethod === 'bank') {
-        payload.account_holder_name = accountHolderName.trim();
-        payload.account_number = accountNumber.trim();
-        payload.bank_name = bankName.trim();
-        if (branchName.trim()) {
-          payload.branch_name = branchName.trim();
-        }
-      }
-
-      const res = await api.submitModeratorPayout(payload);
-      if (res && (res.status === 'success' || res.data)) {
-        setSuccessMsg(`Payout request for ${formatMonthLabel(selectedMonth)} submitted successfully!`);
-        // Reset inputs
-        setMobileNumber('');
-        setAccountHolderName('');
-        setAccountNumber('');
-        setBankName('');
-        setBranchName('');
-        // Refresh details
-        fetchPayoutDetails(selectedMonth);
-      } else {
-        setFormError(res?.message || 'Failed to submit payout request.');
-      }
-    } catch (err) {
-      setFormError(err?.message || 'Error communicating with server.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Helper for status badge
   const renderStatusBadge = (status) => {
     const s = String(status || '').toUpperCase();
-    if (s === 'WAITING') {
+    if (s === 'RUNNING') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/30">
-          <Hourglass className="w-3.5 h-3.5 animate-spin" />
-          WAITING FOR REVIEW
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30">
+          <Sparkles className="w-3 h-3" />
+          Running
         </span>
       );
     }
-    if (s === 'REVIEW') {
+    if (s === 'PENDING' || s === 'WAITING') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-500/10 text-sky-400 border border-sky-500/30">
-          <Clock className="w-3.5 h-3.5" />
-          UNDER REVIEW
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30">
+          <Hourglass className="w-3 h-3" />
+          Pending (Net-30)
         </span>
       );
     }
-    if (s === 'ACCEPTED') {
+    if (s === 'ON_HOLD') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-purple-500/10 text-purple-400 border border-purple-500/30">
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          ACCEPTED / PROCESSING
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/10 text-rose-300 border border-rose-500/30">
+          <Lock className="w-3 h-3" />
+          On Hold
+        </span>
+      );
+    }
+    if (s === 'PROCESSING' || s === 'ACCEPTED') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+          <Clock className="w-3 h-3" />
+          Processing
+        </span>
+      );
+    }
+    if (s === 'PARTIALLY_PAID') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+          <CheckCircle2 className="w-3 h-3" />
+          Partially Paid
         </span>
       );
     }
     if (s === 'COMPLETED' || s === 'PAID') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          PAID
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          <ShieldCheck className="w-3 h-3" />
+          Paid
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-500/10 text-slate-400 border border-slate-500/30">
-        NOT REQUESTED
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-500/10 text-slate-400 border border-slate-500/30">
+        {s}
       </span>
     );
   };
 
-  const monthData = payoutData?.selected_month_data || {
-    total_offers: 0,
-    total_usd: 0,
-    total_bdt: 0,
-    payout_status: 'NOT_REQUESTED',
-    can_submit: false,
-    existing_payout: null,
+  const renderSavedMethodDetails = () => {
+    const method = payoutData?.saved_payment_method;
+    const d = payoutData?.saved_payment_details || {};
+    if (!method) return null;
+
+    if (method === 'bkash' || method === 'nagad') {
+      return (
+        <div className="flex items-center gap-2 text-xs text-slate-200">
+          <Smartphone className="w-4 h-4 text-brand-400 shrink-0" />
+          <span className="uppercase font-extrabold text-brand-300">{method}</span>
+          <span className="text-slate-400">•</span>
+          <span className="font-mono font-bold text-white">{d.mobile_number || '—'}</span>
+        </div>
+      );
+    }
+    if (method === 'bank') {
+      return (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-200">
+          <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span className="font-bold text-cyan-300">{d.bank_name || 'Bank'}</span>
+          <span className="text-slate-400">•</span>
+          <span className="font-mono font-bold text-white">{d.account_number || '—'}</span>
+          {d.account_holder_name && <span className="text-slate-400">({d.account_holder_name})</span>}
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-200">
+        <Coins className="w-4 h-4 text-amber-400 shrink-0" />
+        <span className="uppercase font-bold text-amber-300">Binance</span>
+        <span className="font-mono font-bold text-white">
+          {d.binance_id || d.wallet_address || '—'}
+        </span>
+      </div>
+    );
   };
 
-  const history = payoutData?.history || [];
+  const summary = payoutData?.summary || {
+    running_usd: 0,
+    running_bdt: 0,
+    pending_net30_usd: 0,
+    pending_net30_bdt: 0,
+    held_usd: 0,
+    held_bdt: 0,
+    processing_usd: 0,
+    processing_bdt: 0,
+    paid_usd: 0,
+    paid_bdt: 0,
+  };
+
+  const ledger = payoutData?.ledger || payoutData?.history || [];
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12">
+    <div className="space-y-5 max-w-6xl mx-auto pb-12">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0d121a] p-5 rounded-2xl border border-white/5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0d121a] p-4 sm:p-5 rounded-2xl border border-white/5">
         <div>
-          <h1 className="text-2xl font-black text-white flex items-center gap-2.5 tracking-tight">
-            <Wallet className="w-7 h-7 text-brand-400" />
-            Payout & Withdrawals
+          <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5 tracking-tight">
+            <Wallet className="w-6 h-6 sm:w-7 sm:h-7 text-brand-400 shrink-0" />
+            <span>Monthly Net-30/60 Payout Ledger</span>
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Request and track monthly earnings disbursements for My ID{' '}
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">
+            Automated monthly cycles for My ID{' '}
             <span className="font-mono font-bold text-white px-2 py-0.5 rounded bg-white/5 border border-white/10">
               {payoutData?.my_id || '---'}
             </span>
             {payoutData?.friendly_name && (
-              <span className="text-slate-300 ml-1">({payoutData.friendly_name})</span>
+              <span className="text-slate-300 ml-1.5">({payoutData.friendly_name})</span>
             )}
           </p>
         </div>
 
-        {/* Month Selector & Refresh */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 bg-black/40 border border-white/10 rounded-xl px-3.5 py-2">
-            <Calendar className="w-4 h-4 text-brand-400" />
-            <select
-              value={selectedMonth}
-              onChange={handleMonthChange}
-              disabled={loading || months.length === 0}
-              className="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer"
-            >
-              {months.map((m) => (
-                <option key={m} value={m} className="bg-[#0e141e] text-slate-200">
-                  {formatMonthLabel(m)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            onClick={() => fetchPayoutDetails(selectedMonth)}
-            disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-all active:scale-95"
-            title="Refresh details"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand-400' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-        </div>
+        <button
+          onClick={fetchPayoutDetails}
+          disabled={loading}
+          className="min-h-[40px] self-start sm:self-auto flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 text-xs font-semibold transition-all active:scale-95"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-brand-400' : ''}`} />
+          <span>Refresh Ledger</span>
+        </button>
       </div>
 
-      {/* Global Payout Disabled Alert Banner */}
-      {payoutData && !payoutData.payout_enabled && (
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm flex items-center gap-3">
-          <Lock className="w-5 h-5 text-amber-400 shrink-0" />
-          <div>
-            <div className="font-bold">Payout Requests Paused</div>
-            <div className="text-xs text-amber-400/80 mt-0.5">
-              Monthly payout request submissions are temporarily disabled by the administrator. Please check back later.
-            </div>
+      {/* Saved Payment Method Card */}
+      <div className="bg-[#0d121a] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Saved Payout Account (Auto-Settlement)
           </div>
+          {payoutData?.has_payment_method ? (
+            renderSavedMethodDetails()
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-amber-300 font-semibold">
+              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>No payout method saved yet. Add your bKash, Nagad, Bank, or Binance account to receive settlements.</span>
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Success Notification */}
+        <button
+          type="button"
+          onClick={() => setShowMethodModal(true)}
+          className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition-all ${
+            payoutData?.has_payment_method
+              ? 'bg-white/5 hover:bg-white/10 text-white border border-white/10'
+              : 'bg-gradient-to-r from-brand-400 to-cyan-400 text-slate-950 shadow-glow-emerald'
+          }`}
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          <span>{payoutData?.has_payment_method ? 'Edit Payment Method' : 'Add Payment Method'}</span>
+        </button>
+      </div>
+
       {successMsg && (
-        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-3 animate-fadeIn">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Error Notification */}
       {error && (
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-sm flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
+        <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2.5">
+          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* Month Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        {/* Selected Month */}
-        <div className="bg-[#0e141e] border border-white/5 p-4 rounded-2xl relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Payable Period</span>
-            <Calendar className="w-4 h-4 text-slate-500" />
+      {/* 5 Summary KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <div className="bg-[#0e141e] border border-cyan-500/20 p-3.5 sm:p-4 rounded-2xl">
+          <div className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider">Running Month</div>
+          <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
+            ${Number(summary.running_usd || 0).toFixed(2)}
           </div>
-          <div className="text-lg font-bold text-white mt-2 truncate">
-            {formatMonthLabel(selectedMonth)}
+          <div className="text-[11px] text-cyan-300/80 font-mono">
+            ৳{Math.round(Number(summary.running_bdt || 0)).toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Calendar month cycle</div>
         </div>
 
-        {/* Completed Offers */}
-        <div className="bg-[#0e141e] border border-white/5 p-4 rounded-2xl relative overflow-hidden">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Completed Offers</span>
-            <Layers className="w-4 h-4 text-brand-400" />
+        <div className="bg-[#0e141e] border border-amber-500/20 p-3.5 sm:p-4 rounded-2xl">
+          <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Pending Net-30</div>
+          <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
+            ${Number(summary.pending_net30_usd || 0).toFixed(2)}
           </div>
-          <div className="text-2xl font-black text-white mt-2 font-mono">
-            {monthData.total_offers}
+          <div className="text-[11px] text-amber-300/80 font-mono">
+            ৳{Math.round(Number(summary.pending_net30_bdt || 0)).toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Matched payout rules</div>
         </div>
 
-        {/* Total USD */}
-        <div className="bg-[#0e141e] border border-emerald-500/20 p-4 rounded-2xl relative overflow-hidden bg-gradient-to-b from-emerald-500/5 to-transparent">
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-400">
-            <span>Total USD Earn</span>
-            <DollarSign className="w-4 h-4 text-emerald-400" />
+        <div className="bg-[#0e141e] border border-rose-500/20 p-3.5 sm:p-4 rounded-2xl">
+          <div className="text-[11px] font-bold text-rose-400 uppercase tracking-wider">On Hold / Net-60</div>
+          <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
+            ${Number(summary.held_usd || 0).toFixed(2)}
           </div>
-          <div className="text-2xl font-black text-emerald-300 mt-2 font-mono">
-            ${Number(monthData.total_usd || 0).toFixed(2)}
+          <div className="text-[11px] text-rose-300/80 font-mono">
+            ৳{Math.round(Number(summary.held_bdt || 0)).toLocaleString()}
           </div>
-          <div className="text-[11px] text-emerald-500/80 mt-1">Snapshot ledger total</div>
         </div>
 
-        {/* Total BDT (Payable Amount) */}
-        <div className="bg-[#0e141e] border border-brand-500/20 p-4 rounded-2xl relative overflow-hidden bg-gradient-to-b from-brand-500/5 to-transparent">
-          <div className="flex items-center justify-between text-xs font-semibold text-brand-400">
-            <span>Payable Amount</span>
-            <span className="text-xs font-black text-brand-400">৳</span>
+        <div className="bg-[#0e141e] border border-purple-500/20 p-3.5 sm:p-4 rounded-2xl">
+          <div className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">Processing</div>
+          <div className="text-lg sm:text-xl font-black text-white mt-1.5 font-mono">
+            ${Number(summary.processing_usd || 0).toFixed(2)}
           </div>
-          <div className="text-2xl font-black text-brand-300 mt-2 font-mono">
-            ৳{Number(monthData.total_bdt || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <div className="text-[11px] text-purple-300/80 font-mono">
+            ৳{Math.round(Number(summary.processing_bdt || 0)).toLocaleString()}
           </div>
-          <div className="text-[11px] text-brand-500/80 mt-1">Status: {monthData.payout_status}</div>
+        </div>
+
+        <div className="col-span-2 lg:col-span-1 bg-[#0e141e] border border-emerald-500/20 p-3.5 sm:p-4 rounded-2xl">
+          <div className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider">Total Paid</div>
+          <div className="text-lg sm:text-xl font-black text-emerald-300 mt-1.5 font-mono">
+            ${Number(summary.paid_usd || 0).toFixed(2)}
+          </div>
+          <div className="text-[11px] text-emerald-400/80 font-mono">
+            ৳{Math.round(Number(summary.paid_bdt || 0)).toLocaleString()}
+          </div>
         </div>
       </div>
 
-      {/* Main Action Panel: Payout Request Form OR Status Display */}
-      <div className="bg-[#0d121a] border border-white/5 rounded-2xl p-6 shadow-xl">
-        {monthData.existing_payout ? (
-          /* ALREADY REQUESTED STATE */
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-brand-400" />
-                  Payout Request Submitted for {formatMonthLabel(selectedMonth)}
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  You have already submitted a payout request for this month. A month cannot be requested twice.
-                </p>
-              </div>
-              <div>
-                {renderStatusBadge(monthData.existing_payout.status)}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              <div className="bg-black/40 border border-white/5 rounded-xl p-4">
-                <div className="text-xs text-slate-400">Payment Method</div>
-                <div className="text-sm font-bold text-white uppercase mt-1 flex items-center gap-2">
-                  {monthData.existing_payout.payment_method === 'bank' ? (
-                    <Building2 className="w-4 h-4 text-cyan-400" />
-                  ) : (
-                    <Smartphone className="w-4 h-4 text-brand-400" />
-                  )}
-                  {monthData.existing_payout.payment_method}
-                </div>
-              </div>
-
-              <div className="bg-black/40 border border-white/5 rounded-xl p-4">
-                <div className="text-xs text-slate-400">Payable Amount</div>
-                <div className="text-base font-black text-brand-300 font-mono mt-1">
-                  ৳{Number(monthData.total_bdt || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  <span className="text-xs font-normal text-slate-400 ml-1.5">
-                    (${Number(monthData.total_usd || 0).toFixed(2)})
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-black/40 border border-white/5 rounded-xl p-4">
-                <div className="text-xs text-slate-400">Destination Details</div>
-                <div className="text-xs text-white font-mono mt-1">
-                  {monthData.existing_payout.payment_method === 'bank' ? (
-                    <div>
-                      <div>{monthData.existing_payout.payment_details?.bank_name}</div>
-                      <div className="text-slate-400">A/C: {monthData.existing_payout.payment_details?.account_number}</div>
-                    </div>
-                  ) : (
-                    <div>{monthData.existing_payout.payment_details?.mobile_number || 'N/A'}</div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-xl p-3.5 flex items-center gap-3 text-xs text-slate-300">
-              <Info className="w-4 h-4 text-brand-400 shrink-0" />
-              <span>
-                Our finance team reviews requests sequentially. Once processed, status will transition to{' '}
-                <strong className="text-emerald-400">PAID</strong> and disbursement will reflect in your account.
-              </span>
-            </div>
-          </div>
-        ) : monthData.can_submit ? (
-          /* SUBMIT REQUEST FORM */
+      {/* Single-Line Monthly Net-30/60 Payment Ledger */}
+      <div className="bg-[#0d121a] border border-white/10 rounded-2xl overflow-hidden shadow-xl">
+        <div className="p-4 sm:p-5 border-b border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div className="border-b border-white/5 pb-4 mb-5">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Send className="w-5 h-5 text-brand-400" />
-                Submit Payout Request for {formatMonthLabel(selectedMonth)}
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Select your preferred cashout method and enter your accurate payment receiving details.
-              </p>
-            </div>
-
-            {formError && (
-              <div className="p-3.5 mb-5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2.5">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmitRequest} className="space-y-6">
-              {/* Payment Method Selection */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5">
-                  1. Select Payment Method
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* bKash */}
-                  <label
-                    onClick={() => setPaymentMethod('bkash')}
-                    className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      paymentMethod === 'bkash'
-                        ? 'bg-[#E2136E]/15 border-[#E2136E] text-white shadow-lg shadow-[#E2136E]/10'
-                        : 'bg-black/30 border-white/10 hover:border-white/20 text-slate-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="bkash"
-                      checked={paymentMethod === 'bkash'}
-                      onChange={() => setPaymentMethod('bkash')}
-                      className="sr-only"
-                    />
-                    <div className="w-8 h-8 rounded-lg bg-[#E2136E]/20 flex items-center justify-center shrink-0">
-                      <Smartphone className="w-4 h-4 text-[#FF2E93]" />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-white">bKash</div>
-                      <div className="text-[11px] text-slate-400">Personal / Agent</div>
-                    </div>
-                  </label>
-
-                  {/* Nagad */}
-                  <label
-                    onClick={() => setPaymentMethod('nagad')}
-                    className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      paymentMethod === 'nagad'
-                        ? 'bg-orange-500/15 border-orange-500 text-white shadow-lg shadow-orange-500/10'
-                        : 'bg-black/30 border-white/10 hover:border-white/20 text-slate-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="nagad"
-                      checked={paymentMethod === 'nagad'}
-                      onChange={() => setPaymentMethod('nagad')}
-                      className="sr-only"
-                    />
-                    <div className="w-8 h-8 rounded-lg bg-orange-500/20 flex items-center justify-center shrink-0">
-                      <Smartphone className="w-4 h-4 text-orange-400" />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-white">Nagad</div>
-                      <div className="text-[11px] text-slate-400">Personal / Agent</div>
-                    </div>
-                  </label>
-
-                  {/* Bank */}
-                  <label
-                    onClick={() => setPaymentMethod('bank')}
-                    className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      paymentMethod === 'bank'
-                        ? 'bg-cyan-500/15 border-cyan-500 text-white shadow-lg shadow-cyan-500/10'
-                        : 'bg-black/30 border-white/10 hover:border-white/20 text-slate-400'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="payment_method"
-                      value="bank"
-                      checked={paymentMethod === 'bank'}
-                      onChange={() => setPaymentMethod('bank')}
-                      className="sr-only"
-                    />
-                    <div className="w-8 h-8 rounded-lg bg-cyan-500/20 flex items-center justify-center shrink-0">
-                      <Building2 className="w-4 h-4 text-cyan-400" />
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-white">Bank Transfer</div>
-                      <div className="text-[11px] text-slate-400">Any Bangladesh Bank</div>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              {/* Dynamic Input Fields */}
-              <div className="space-y-4">
-                <label className="block text-xs font-bold text-slate-300 uppercase tracking-wider">
-                  2. Enter Payment Details
-                </label>
-
-                {(paymentMethod === 'bkash' || paymentMethod === 'nagad') && (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                      {paymentMethod === 'bkash' ? 'bKash' : 'Nagad'} Mobile Number (11 Digits)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="017XXXXXXXX or 018XXXXXXXX"
-                      value={mobileNumber}
-                      onChange={(e) => setMobileNumber(e.target.value)}
-                      className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition-colors"
-                      required
-                    />
-                  </div>
-                )}
-
-                {paymentMethod === 'bank' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                        Account Holder Name *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Mohammad Rahim"
-                        value={accountHolderName}
-                        onChange={(e) => setAccountHolderName(e.target.value)}
-                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                        Bank Account Number *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. 2050123456789"
-                        value={accountNumber}
-                        onChange={(e) => setAccountNumber(e.target.value)}
-                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                        Bank Name *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Islami Bank Bangladesh Ltd / DBBL"
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                        required
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                        Branch Name (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Dhanmondi Branch"
-                        value={branchName}
-                        onChange={(e) => setBranchName(e.target.value)}
-                        className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Confirmation Summary & Submit Button */}
-              <div className="bg-black/30 border border-white/5 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs text-slate-400">Total Payable Amount:</div>
-                  <div className="text-xl font-black text-brand-300 font-mono">
-                    ৳{Number(monthData.total_bdt || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    <span className="text-xs text-emerald-400 font-normal ml-2">
-                      (${Number(monthData.total_usd || 0).toFixed(2)})
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm bg-brand-500 hover:bg-brand-600 text-black transition-all active:scale-95 disabled:opacity-50 shadow-lg shadow-brand-500/20"
-                >
-                  {submitting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      Submitting...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" />
-                      Request Payout
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+            <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-brand-400" />
+              <span>Monthly Net-30 / Net-60 Payment History</span>
+            </h2>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Every closed month matures automatically after 30 days (or 60 days for Net-60 offerwalls). No manual request needed.
+            </p>
           </div>
-        ) : (
-          /* NOT ELIGIBLE / 0 EARNINGS */
-          <div className="py-8 text-center text-slate-400">
-            <Info className="w-8 h-8 mx-auto mb-2 text-slate-500" />
-            <div className="font-bold text-white">No Eligible Earnings to Request</div>
-            <div className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              There are no completed offers with matched payout rules recorded for {formatMonthLabel(selectedMonth)}. Payout requests require at least 1 completed eligible offer.
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Monthly Payout History */}
-      <div className="bg-[#0d121a] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-        <div className="p-4 border-b border-white/5 flex items-center justify-between">
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-brand-400" />
-            Monthly Payout History
-          </h3>
-          <span className="text-xs text-slate-400">{history.length} records</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-300">
-            <thead className="bg-[#080c12] text-slate-400 font-bold uppercase tracking-wider text-[11px] border-b border-white/5">
-              <tr>
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[780px] text-left border-collapse text-xs whitespace-nowrap">
+            <thead>
+              <tr className="border-b border-white/5 bg-white/[0.02] text-slate-400 uppercase text-[10px] font-bold tracking-wider">
                 <th className="py-3 px-4">Month</th>
-                <th className="py-3 px-4 text-center">Offers</th>
-                <th className="py-3 px-4 text-right">USD Earn</th>
-                <th className="py-3 px-4 text-right">Payable BDT</th>
-                <th className="py-3 px-4">Method</th>
-                <th className="py-3 px-4">Details</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Requested Date</th>
+                <th className="py-3 px-4 text-right">Offers Earn</th>
+                <th className="py-3 px-4 text-right">Extra Earn</th>
+                <th className="py-3 px-4 text-right">On Hold (Wall/Net-60)</th>
+                <th className="py-3 px-4 text-right">Payable (USD / BDT)</th>
+                <th className="py-3 px-4">Release Date & Countdown</th>
+                <th className="py-3 px-4 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 font-medium">
-              {history.length === 0 ? (
+              {loading && ledger.length === 0 ? (
                 <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-500">
-                    No payout request history found for My ID {payoutData?.my_id}.
+                  <td colSpan="7" className="py-10 text-center text-slate-500">
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-brand-400" />
+                    Loading monthly cycles...
+                  </td>
+                </tr>
+              ) : ledger.length === 0 ? (
+                <tr>
+                  <td colSpan="7" className="py-10 text-center text-slate-500">
+                    No monthly cycles recorded yet.
                   </td>
                 </tr>
               ) : (
-                history.map((h) => (
-                  <tr key={h.id} className="hover:bg-white/[0.02] transition-colors">
-                    <td className="py-3.5 px-4 font-bold text-white">
-                      {formatMonthLabel(h.month)}
-                    </td>
-                    <td className="py-3.5 px-4 text-center font-mono font-bold text-slate-300">
-                      {h.offers}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-emerald-400">
-                      ${Number(h.usd || 0).toFixed(2)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right font-mono font-black text-brand-300">
-                      ৳{Number(h.bdt || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-3.5 px-4 uppercase font-bold text-white text-[11px]">
-                      {h.method}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-400">
-                      {h.method === 'bank' ? (
-                        <span>{h.details?.bank_name} ({h.details?.account_number})</span>
-                      ) : (
-                        <span>{h.details?.mobile_number}</span>
+                ledger.map((row) => {
+                  const hasHold = Number(row.held_usd || 0) > 0;
+                  const breakdown = Array.isArray(row.hold_breakdown) ? row.hold_breakdown : [];
+                  const isExpanded = expandedHoldId === row.id;
+
+                  return (
+                    <React.Fragment key={row.id || row.payout_month}>
+                      <tr className="hover:bg-white/[0.02] transition-colors">
+                        <td className="py-3 px-4 font-bold text-white">
+                          <div>{formatMonthLabel(row.payout_month)}</div>
+                          <div className="text-[10px] text-slate-500 font-mono">{row.total_offers} offers</div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-slate-200">
+                          <div>${Number(row.offers_usd || 0).toFixed(2)}</div>
+                          <div className="text-[10px] text-slate-500">৳{Math.round(Number(row.offers_bdt || 0)).toLocaleString()}</div>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">
+                          {Number(row.extra_usd || 0) !== 0 ? (
+                            <>
+                              <div className="text-emerald-300 font-bold">
+                                {Number(row.extra_usd) > 0 ? '+' : ''}${Number(row.extra_usd).toFixed(2)}
+                              </div>
+                              <div className="text-[10px] text-emerald-500/80">
+                                ৳{Math.round(Number(row.extra_bdt || 0)).toLocaleString()}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-600">$0.00</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">
+                          {hasHold ? (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedHoldId(isExpanded ? null : row.id)}
+                              className="inline-flex flex-col items-end text-rose-300 hover:text-rose-200 cursor-pointer"
+                              title="Click to inspect held offerwalls"
+                            >
+                              <span className="inline-flex items-center gap-1 font-bold">
+                                <Info className="w-3 h-3" />
+                                ${Number(row.held_usd).toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-rose-400/80">
+                                ৳{Math.round(Number(row.held_bdt || 0)).toLocaleString()}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-600">$0.00</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">
+                          <div className="font-extrabold text-brand-300">
+                            ${Number(row.payable_usd || 0).toFixed(2)}
+                          </div>
+                          <div className="text-[10px] text-cyan-300">
+                            ৳{Math.round(Number(row.payable_bdt || 0)).toLocaleString()}
+                          </div>
+                          {Number(row.paid_usd || 0) > 0 && row.status !== 'completed' && (
+                            <div className="text-[10px] text-emerald-400">
+                              Paid: ${Number(row.paid_usd).toFixed(2)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-300">
+                          <div className="font-mono text-xs">{row.net30_release_date || '—'}</div>
+                          {row.status === 'running' ? (
+                            <div className="text-[10px] text-cyan-400">Accumulating</div>
+                          ) : row.status === 'completed' ? (
+                            <div className="text-[10px] text-emerald-400">Settled {row.paid_date ? `(${row.paid_date})` : ''}</div>
+                          ) : row.days_remaining > 0 ? (
+                            <div className="text-[10px] text-amber-400">{row.days_remaining} day(s) left</div>
+                          ) : (
+                            <div className="text-[10px] text-emerald-400">Net-30 Matured</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {renderStatusBadge(row.status)}
+                        </td>
+                      </tr>
+
+                      {isExpanded && breakdown.length > 0 && (
+                        <tr className="bg-rose-500/[0.04]">
+                          <td colSpan="7" className="px-4 py-3 whitespace-normal">
+                            <div className="text-[11px] font-bold text-rose-300 mb-1.5">
+                              Held / Net-60 Breakdown for {formatMonthLabel(row.payout_month)}:
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {breakdown.map((b, bIdx) => (
+                                <div
+                                  key={bIdx}
+                                  className="px-2.5 py-1.5 rounded-xl bg-black/40 border border-rose-500/20 text-[11px] text-slate-200 flex items-center gap-2"
+                                >
+                                  <span className="font-bold text-white">{b.provider}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold uppercase">
+                                    {b.type === 'net60' ? 'Net-60' : 'Manual Hold'}
+                                  </span>
+                                  <span className="font-mono text-rose-200">
+                                    ${Number(b.usd || 0).toFixed(2)} (৳{Math.round(Number(b.bdt || 0)).toLocaleString()})
+                                  </span>
+                                  {b.release_date && (
+                                    <span className="text-slate-400">• Unlocks {b.release_date}</span>
+                                  )}
+                                  {b.reason && (
+                                    <span className="text-slate-400">• {b.reason}</span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      {renderStatusBadge(h.status)}
-                    </td>
-                    <td className="py-3.5 px-4 text-right text-slate-400 font-mono text-[11px]">
-                      {h.requested_date || 'N/A'}
-                    </td>
-                  </tr>
-                ))
+                    </React.Fragment>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
+
+      <ModeratorPaymentMethodModal
+        isOpen={showMethodModal}
+        initialMethod={payoutData?.saved_payment_method}
+        initialDetails={payoutData?.saved_payment_details}
+        onClose={() => setShowMethodModal(false)}
+        onSaved={() => {
+          setSuccessMsg('Payout method saved successfully.');
+          setTimeout(() => setSuccessMsg(null), 4000);
+          fetchPayoutDetails();
+        }}
+      />
     </div>
   );
 }

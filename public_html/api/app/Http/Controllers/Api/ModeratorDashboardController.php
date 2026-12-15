@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MyId;
+use App\Models\MyIdProviderPayoutSetting;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,7 +30,7 @@ class ModeratorDashboardController extends Controller
         $currentMonth = Carbon::now('UTC')->format('Y-m');
         $todayDate = Carbon::now('UTC')->format('Y-m-d');
 
-        // Available months from snapshot earnings across the ledger
+        // Available months from snapshot earnings, extra earnings, and payout cycles
         $rawMonths = [];
         if (Schema::hasTable('my_id_earnings')) {
             $rawMonths = DB::table('my_id_earnings')
@@ -40,6 +41,26 @@ class ModeratorDashboardController extends Controller
                 ->filter(fn ($m) => !empty($m) && preg_match('/^\d{4}-\d{2}$/', (string) $m))
                 ->values()
                 ->all();
+        }
+        if (Schema::hasTable('my_id_extra_earnings')) {
+            $extraMonths = DB::table('my_id_extra_earnings')
+                ->where('my_id_code', $myIdCode)
+                ->distinct()
+                ->pluck('earning_month')
+                ->filter(fn ($m) => !empty($m) && preg_match('/^\d{4}-\d{2}$/', (string) $m))
+                ->values()
+                ->all();
+            $rawMonths = array_merge($rawMonths, $extraMonths);
+        }
+        if (Schema::hasTable('my_id_payouts')) {
+            $payoutMonths = DB::table('my_id_payouts')
+                ->where('my_id_code', $myIdCode)
+                ->distinct()
+                ->pluck('payout_month')
+                ->filter(fn ($m) => !empty($m) && preg_match('/^\d{4}-\d{2}$/', (string) $m))
+                ->values()
+                ->all();
+            $rawMonths = array_merge($rawMonths, $payoutMonths);
         }
 
         $allMonths = array_values(array_unique(array_merge([$currentMonth], $rawMonths)));
@@ -162,6 +183,10 @@ class ModeratorDashboardController extends Controller
                 CASE WHEN COALESCE(completed_at, created_at) LIKE ? THEN 1 ELSE 0 END as is_today
             ", [$todayDate . '%']);
 
+        $providerSettings = Schema::hasTable('my_id_provider_payout_settings')
+            ? MyIdProviderPayoutSetting::query()->get()->keyBy('provider_key')
+            : collect();
+
         $offerSummary = DB::query()
             ->fromSub($offerSummarySub, 'off_sub')
             ->selectRaw("
@@ -178,8 +203,12 @@ class ModeratorDashboardController extends Controller
             ->orderByDesc('total_offers')
             ->orderByDesc('net_usd')
             ->get()
-            ->map(function ($row) {
+            ->map(function ($row) use ($providerSettings) {
+                $pKey = strtolower(trim((string) $row->provider));
+                $pSetting = $providerSettings->get($pKey);
+
                 return [
+                    'is_extra_earn' => false,
                     'provider' => (string) $row->provider,
                     'offer_name' => (string) $row->offer_name,
                     'coin' => round((float) $row->coin, 2),
@@ -188,6 +217,9 @@ class ModeratorDashboardController extends Controller
                     'offer_price' => round((float) $row->offer_price, 4),
                     'net_usd' => round((float) $row->net_usd, 2),
                     'net_bdt' => round((float) $row->net_bdt, 2),
+                    'payout_term_days' => (int) ($pSetting?->payout_term_days ?? 30),
+                    'is_held' => (bool) ($pSetting?->is_held ?? false),
+                    'hold_reason' => $pSetting?->hold_reason,
                     // Backward-compat keys
                     'total_completed' => (int) $row->total_offers,
                     'earnings_usd' => round((float) $row->net_usd, 2),
@@ -196,6 +228,44 @@ class ModeratorDashboardController extends Controller
             })
             ->values()
             ->all();
+
+        // Inject Extra Earn row for the selected month / all-time period
+        $extraEarnUsd = 0.0;
+        $extraEarnBdt = 0.0;
+        if ($activePeriod !== 'today' && Schema::hasTable('my_id_extra_earnings')) {
+            $extraQuery = DB::table('my_id_extra_earnings')->where('my_id_code', $myIdCode);
+            if ($activePeriod !== 'all') {
+                $targetMonth = ($selectedMonth !== '' && $selectedMonth !== 'all') ? $selectedMonth : $currentMonth;
+                $extraQuery->where('earning_month', $targetMonth);
+            }
+            $extraRows = $extraQuery->get(['amount_usd', 'amount_bdt', 'note']);
+            if ($extraRows->isNotEmpty()) {
+                $extraEarnUsd = round((float) $extraRows->sum('amount_usd'), 4);
+                $extraEarnBdt = round((float) $extraRows->sum('amount_bdt'), 2);
+                $notesList = $extraRows->pluck('note')->filter(fn ($n) => trim((string) $n) !== '')->unique()->values()->all();
+                $noteLabel = !empty($notesList) ? implode('; ', array_slice($notesList, 0, 2)) : 'Admin Extra Adjustment';
+
+                if (abs($extraEarnUsd) >= 0.0001 || abs($extraEarnBdt) >= 0.01) {
+                    $offerSummary[] = [
+                        'is_extra_earn' => true,
+                        'provider' => 'Extra Earn',
+                        'offer_name' => $noteLabel,
+                        'coin' => 0,
+                        'today_offers' => 0,
+                        'total_offers' => $extraRows->count(),
+                        'offer_price' => round($extraEarnUsd, 4),
+                        'net_usd' => round($extraEarnUsd, 2),
+                        'net_bdt' => round($extraEarnBdt, 2),
+                        'payout_term_days' => 30,
+                        'is_held' => false,
+                        'hold_reason' => null,
+                        'total_completed' => $extraRows->count(),
+                        'earnings_usd' => round($extraEarnUsd, 2),
+                        'earnings_bdt' => round($extraEarnBdt, 2),
+                    ];
+                }
+            }
+        }
 
         // 2. Detailed grouped items
         $records = $earningsQuery->get([
@@ -459,12 +529,20 @@ class ModeratorDashboardController extends Controller
             }
         }
 
+        $totalUsdEarn += $extraEarnUsd;
+        $totalBdtEarn += $extraEarnBdt;
+
+        $hasPaymentMethod = !empty($myIdRecord?->saved_payment_method);
+
         return response()->json([
             'status' => 'success',
             'data' => [
                 'my_id' => $myIdCode,
                 'friendly_name' => $friendlyName,
                 'has_my_id' => true,
+                'has_payment_method' => $hasPaymentMethod,
+                'saved_payment_method' => $myIdRecord?->saved_payment_method,
+                'saved_payment_details' => $myIdRecord?->saved_payment_details,
                 'total_linked_users' => $totalLinkedUsers,
                 'active_period' => $activePeriod,
                 'selected_month' => $selectedMonth,
@@ -476,6 +554,8 @@ class ModeratorDashboardController extends Controller
                     'total_completed_offers' => $totalCompletedOffers,
                     'total_usd_earn' => round($totalUsdEarn, 2),
                     'total_bdt_earn' => round($totalBdtEarn, 2),
+                    'extra_earn_usd' => round($extraEarnUsd, 2),
+                    'extra_earn_bdt' => round($extraEarnBdt, 2),
                     'today_completed_offers' => $todayCompletedOffers,
                     'today_usd_earn' => round($todayUsdEarn, 2),
                     'today_bdt_earn' => round($todayBdtEarn, 2),

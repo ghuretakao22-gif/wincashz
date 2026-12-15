@@ -115,11 +115,12 @@ class PayoutRuleSyncTest extends TestCase
         Schema::create('my_id_payouts', function (Blueprint $table): void {
             $table->id();
             $table->string('my_id_code')->index();
+            $table->unsignedBigInteger('user_id')->nullable();
             $table->string('payout_month', 7)->index();
             $table->unsignedInteger('total_offers')->default(0);
             $table->decimal('total_usd', 14, 4)->default(0);
             $table->decimal('total_bdt', 14, 4)->default(0);
-            $table->string('payment_method')->default('bkash');
+            $table->string('payment_method')->nullable()->default('bkash');
             $table->text('payment_details')->nullable();
             $table->string('status')->default('waiting');
             $table->timestamp('completed_at')->nullable();

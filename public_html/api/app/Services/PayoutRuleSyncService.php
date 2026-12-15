@@ -174,44 +174,9 @@ class PayoutRuleSyncService
                     }
                 });
 
-            // 3. Synchronize any unpaid My ID payout requests (status != completed & != rejected)
+            // 3. Synchronize all monthly Net-30/Net-60/Hold payout cycles (preserving Extra Earn & Paid settlements)
             if (Schema::hasTable('my_id_payouts')) {
-                $unpaidPayouts = MyIdPayout::query()
-                    ->whereNotIn('status', ['completed', 'rejected'])
-                    ->get();
-
-                foreach ($unpaidPayouts as $payout) {
-                    $month = (string) $payout->payout_month;
-                    $stats = DB::table('my_id_earnings')
-                        ->where('my_id_code', $payout->my_id_code)
-                        ->where(function ($q) use ($month): void {
-                            $q->where('completed_at', 'like', $month . '%')
-                                ->orWhere(function ($q2) use ($month): void {
-                                    $q2->whereNull('completed_at')->where('created_at', 'like', $month . '%');
-                                });
-                        })
-                        ->selectRaw('
-                            COUNT(*) as total_offers,
-                            COALESCE(SUM(payout_usd), 0) as total_usd,
-                            COALESCE(SUM(payout_bdt), 0) as total_bdt
-                        ')
-                        ->first();
-
-                    $newOffers = (int) ($stats->total_offers ?? 0);
-                    $newTotalUsd = round((float) ($stats->total_usd ?? 0), 2);
-                    $newTotalBdt = round((float) ($stats->total_bdt ?? 0), 2);
-
-                    if (
-                        (int) $payout->total_offers !== $newOffers ||
-                        abs((float) $payout->total_usd - $newTotalUsd) >= 0.01 ||
-                        abs((float) $payout->total_bdt - $newTotalBdt) >= 0.01
-                    ) {
-                        $payout->total_offers = $newOffers;
-                        $payout->total_usd = $newTotalUsd;
-                        $payout->total_bdt = $newTotalBdt;
-                        $payout->save();
-                    }
-                }
+                MonthlyPayoutLedgerService::syncMonthlyCycles();
             }
 
             $totalPayoutAfter = (float) DB::table('my_id_earnings')->sum('payout_usd');
