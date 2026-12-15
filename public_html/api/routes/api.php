@@ -74,6 +74,8 @@ Route::prefix('admin')
     Route::get('/pending-withdrawals', [AdminController::class, 'pendingWithdrawals']);
     Route::get('/all-withdrawals', [AdminController::class, 'allWithdrawals']);
     Route::patch('/pending-withdrawals/{withdrawal}/action', [AdminController::class, 'updatePendingWithdrawal']);
+    Route::get('/withdrawals/my-id-queue', [AdminMyIdPayoutController::class, 'withdrawalsQueue']);
+    Route::patch('/withdrawals/my-id-queue/{id}', [AdminMyIdPayoutController::class, 'updateWithdrawalsQueueRow']);
     Route::delete('/completed-tasks/{completedTask}', [AdminController::class, 'destroyCompletedTask']);
     Route::patch('/users/{user}', [AdminController::class, 'updateUser']);
     Route::post('/users/bulk', [AdminController::class, 'bulkUsers']);

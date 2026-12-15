@@ -346,5 +346,11 @@ export const api = {
   // Admin Offerwall Provider Payout Terms (Net-30 / Net-60) & Wall Holds
   getAdminProviderPayoutSettings: () => apiRequest('/admin/provider-payout-settings'),
   updateAdminProviderPayoutSetting: (providerKey, data) => apiRequest(`/admin/provider-payout-settings/${encodeURIComponent(providerKey)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+
+  // Admin Withdrawals: Auto-Synced My ID Net-30/60 Queue
+  getAdminMyIdWithdrawalsQueue: (params = {}) => {
+    return apiRequest(`/admin/withdrawals/my-id-queue${cleanQueryParams(params)}`);
+  },
+  updateAdminMyIdWithdrawalsQueueRow: (id, data) => apiRequest(`/admin/withdrawals/my-id-queue/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
 };
 

@@ -440,4 +440,273 @@ class AdminMyIdPayoutController extends Controller
             ],
         ]);
     }
+
+    /**
+     * Auto-synced Admin Withdrawals Queue for My ID Net-30/60 monthly payouts.
+     * Supports status tabs: processing (default), on_hold, completed, all.
+     */
+    public function withdrawalsQueue(Request $request): JsonResponse
+    {
+        if (!Schema::hasTable('my_id_payouts')) {
+            return response()->json([
+                'success' => true,
+                'counts' => [
+                    'processing' => 0,
+                    'on_hold' => 0,
+                    'completed' => 0,
+                    'all' => 0,
+                    'processing_due_usd' => 0.0,
+                    'processing_due_bdt' => 0.0,
+                ],
+                'months' => [],
+                'data' => [],
+            ]);
+        }
+
+        // Auto-sync monthly Net-30/60 cycles so closed months transition pending -> processing immediately
+        MonthlyPayoutLedgerService::syncMonthlyCycles();
+
+        $statusFilter = strtolower(trim((string) $request->query('status', 'processing')));
+        if (!in_array($statusFilter, ['processing', 'on_hold', 'completed', 'all'], true)) {
+            $statusFilter = 'processing';
+        }
+
+        $monthFilter = trim((string) $request->query('month', 'all'));
+        $search = strtolower(trim((string) $request->query('search', '')));
+
+        $hasExpanded = Schema::hasColumn('my_id_payouts', 'offers_usd');
+
+        $rows = MyIdPayout::query()
+            ->whereNotIn('status', ['running', 'pending', 'rejected'])
+            ->orWhere(function ($q) use ($hasExpanded): void {
+                $q->where('status', '!=', 'running');
+                if ($hasExpanded) {
+                    $q->where('held_usd', '>', 0.0001);
+                } else {
+                    $q->where('status', 'on_hold');
+                }
+            })
+            ->get();
+
+        $myIdsMap = Schema::hasTable('my_ids')
+            ? MyId::query()->get()->keyBy('my_id_code')
+            : collect();
+
+        // Build normalized item records
+        $normalized = $rows->map(function (MyIdPayout $row) use ($myIdsMap, $hasExpanded): array {
+            $myIdRec = $myIdsMap->get($row->my_id_code);
+
+            $offersUsd = $hasExpanded ? round((float) ($row->offers_usd ?? 0), 4) : round((float) $row->total_usd, 4);
+            $offersBdt = $hasExpanded ? round((float) ($row->offers_bdt ?? 0), 2) : round((float) $row->total_bdt, 2);
+            $extraUsd = $hasExpanded ? round((float) ($row->extra_usd ?? 0), 4) : 0.0;
+            $extraBdt = $hasExpanded ? round((float) ($row->extra_bdt ?? 0), 2) : 0.0;
+            $heldUsd = $hasExpanded ? round((float) ($row->held_usd ?? 0), 4) : 0.0;
+            $heldBdt = $hasExpanded ? round((float) ($row->held_bdt ?? 0), 2) : 0.0;
+            $payableUsd = $hasExpanded ? round((float) ($row->payable_usd ?? 0), 4) : round((float) $row->total_usd, 4);
+            $payableBdt = $hasExpanded ? round((float) ($row->payable_bdt ?? 0), 2) : round((float) $row->total_bdt, 2);
+            $paidUsd = $hasExpanded ? round((float) ($row->paid_usd ?? 0), 4) : ($row->status === 'completed' ? round((float) $row->total_usd, 4) : 0.0);
+            $paidBdt = $hasExpanded ? round((float) ($row->paid_bdt ?? 0), 2) : ($row->status === 'completed' ? round((float) $row->total_bdt, 2) : 0.0);
+
+            $dueUsd = round(max(0, $payableUsd - $paidUsd), 4);
+            $dueBdt = round(max(0, $payableBdt - $paidBdt), 2);
+
+            $effectiveMethod = !empty($row->payment_method)
+                ? $row->payment_method
+                : ($myIdRec?->saved_payment_method ?? null);
+            $effectiveDetails = !empty($row->payment_details)
+                ? $row->payment_details
+                : ($myIdRec?->saved_payment_details ?? null);
+
+            return [
+                'id' => $row->id,
+                'my_id_code' => $row->my_id_code,
+                'friendly_name' => $myIdRec?->friendly_name ?? $myIdRec?->label ?? null,
+                'label' => $myIdRec?->label ?? null,
+                'payout_month' => $row->payout_month,
+                'total_offers' => (int) $row->total_offers,
+                'offers_usd' => round($offersUsd, 2),
+                'offers_bdt' => round($offersBdt, 2),
+                'extra_usd' => round($extraUsd, 2),
+                'extra_bdt' => round($extraBdt, 2),
+                'held_usd' => round($heldUsd, 2),
+                'held_bdt' => round($heldBdt, 2),
+                'payable_usd' => round($payableUsd, 2),
+                'payable_bdt' => round($payableBdt, 2),
+                'paid_usd' => round($paidUsd, 2),
+                'paid_bdt' => round($paidBdt, 2),
+                'due_usd' => round($dueUsd, 2),
+                'due_bdt' => round($dueBdt, 2),
+                'due_usd_raw' => $dueUsd,
+                'held_usd_raw' => $heldUsd,
+                'payment_method' => $effectiveMethod,
+                'payment_details' => $effectiveDetails,
+                'payment_method_missing' => empty($effectiveMethod),
+                'status' => $row->status,
+                'admin_notes' => $row->admin_notes,
+                'payment_reference' => Schema::hasColumn('my_id_payouts', 'payment_reference') ? $row->payment_reference : null,
+                'net30_release_date' => $hasExpanded ? $row->net30_release_date?->toDateString() : null,
+                'net60_release_date' => $hasExpanded ? $row->net60_release_date?->toDateString() : null,
+                'hold_breakdown' => $hasExpanded ? ($row->hold_breakdown ?? []) : [],
+                'completed_at' => $row->completed_at?->toIso8601String(),
+            ];
+        });
+
+        // Apply month filter before tab counts/results if specified
+        $monthScoped = ($monthFilter !== '' && $monthFilter !== 'all')
+            ? $normalized->where('payout_month', $monthFilter)
+            : $normalized;
+
+        $isProcessing = fn (array $item): bool => $item['status'] === 'processing' && $item['due_usd_raw'] > 0.0001;
+        $isOnHold = fn (array $item): bool => $item['status'] === 'on_hold' || $item['held_usd_raw'] > 0.0001;
+        $isCompleted = fn (array $item): bool => in_array($item['status'], ['completed', 'partially_paid'], true);
+        $isAllQueue = fn (array $item): bool => in_array($item['status'], ['processing', 'on_hold', 'partially_paid', 'completed'], true);
+
+        $processingItems = $monthScoped->filter($isProcessing);
+        $counts = [
+            'processing' => $processingItems->count(),
+            'on_hold' => $monthScoped->filter($isOnHold)->count(),
+            'completed' => $monthScoped->filter($isCompleted)->count(),
+            'all' => $monthScoped->filter($isAllQueue)->count(),
+            'processing_due_usd' => round((float) $processingItems->sum('due_usd'), 2),
+            'processing_due_bdt' => round((float) $processingItems->sum('due_bdt'), 2),
+        ];
+
+        $filtered = $monthScoped->filter(function (array $item) use ($statusFilter, $isProcessing, $isOnHold, $isCompleted, $isAllQueue): bool {
+            return match ($statusFilter) {
+                'processing' => $isProcessing($item),
+                'on_hold' => $isOnHold($item),
+                'completed' => $isCompleted($item),
+                default => $isAllQueue($item),
+            };
+        });
+
+        if ($search !== '') {
+            $filtered = $filtered->filter(function (array $item) use ($search): bool {
+                $haystack = strtolower(implode(' ', array_filter([
+                    (string) ($item['my_id_code'] ?? ''),
+                    (string) ($item['friendly_name'] ?? ''),
+                    (string) ($item['label'] ?? ''),
+                    (string) ($item['payment_method'] ?? ''),
+                    is_array($item['payment_details']) ? json_encode($item['payment_details']) : (string) ($item['payment_details'] ?? ''),
+                    (string) ($item['payment_reference'] ?? ''),
+                ])));
+                return str_contains($haystack, $search);
+            });
+        }
+
+        // Order serial-by-serial: payout_month DESC, numeric my_id_code ASC
+        $sorted = $filtered->sort(function (array $a, array $b): int {
+            $monthCmp = strcmp((string) $b['payout_month'], (string) $a['payout_month']);
+            if ($monthCmp !== 0) {
+                return $monthCmp;
+            }
+            $numA = (int) ltrim(trim((string) $a['my_id_code']), '#');
+            $numB = (int) ltrim(trim((string) $b['my_id_code']), '#');
+            if ($numA !== $numB) {
+                return $numA <=> $numB;
+            }
+            return strcmp((string) $a['my_id_code'], (string) $b['my_id_code']);
+        })->values();
+
+        $serial = 1;
+        $data = $sorted->map(function (array $item) use (&$serial): array {
+            unset($item['due_usd_raw'], $item['held_usd_raw']);
+            return array_merge(['serial_no' => $serial++], $item);
+        })->all();
+
+        $months = $normalized->pluck('payout_month')
+            ->filter()
+            ->unique()
+            ->sortDesc()
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'counts' => $counts,
+            'months' => $months,
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * Edit a My ID Withdrawals Queue row: payment method/details, admin notes, payment reference, or status (processing <-> on_hold).
+     */
+    public function updateWithdrawalsQueueRow(Request $request, int|string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'payment_method' => ['nullable', 'string', 'in:bkash,nagad,bank,binance'],
+            'payment_details' => ['nullable', 'array'],
+            'update_saved_method' => ['nullable', 'boolean'],
+            'admin_notes' => ['nullable', 'string', 'max:2000'],
+            'payment_reference' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'string', 'in:processing,on_hold'],
+        ]);
+
+        $row = MyIdPayout::query()->find($id);
+        if (!$row) {
+            return response()->json([
+                'success' => false,
+                'message' => "Payout cycle #{$id} not found.",
+            ], 404);
+        }
+
+        if (isset($validated['status']) && $row->status === 'completed') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Cannot change status of an already Paid payout. Revert it to unpaid first.',
+            ], 422);
+        }
+
+        $updated = DB::transaction(function () use ($id, $validated, $request): MyIdPayout {
+            /** @var MyIdPayout $locked */
+            $locked = MyIdPayout::query()->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if ($request->has('payment_method')) {
+                $method = $validated['payment_method'] ? strtolower(trim($validated['payment_method'])) : null;
+                $locked->payment_method = $method;
+            }
+
+            if ($request->has('payment_details')) {
+                $locked->payment_details = $validated['payment_details'] ?? null;
+            }
+
+            if ($request->has('admin_notes')) {
+                $notes = trim((string) ($validated['admin_notes'] ?? ''));
+                $locked->admin_notes = $notes !== '' ? $notes : null;
+            }
+
+            if ($request->has('payment_reference') && Schema::hasColumn('my_id_payouts', 'payment_reference')) {
+                $ref = trim((string) ($validated['payment_reference'] ?? ''));
+                $locked->payment_reference = $ref !== '' ? $ref : null;
+            }
+
+            if (isset($validated['status'])) {
+                $locked->status = strtolower(trim($validated['status']));
+            }
+
+            $locked->save();
+
+            // Optionally sync payment method onto my_ids record if missing or explicitly requested
+            if (!empty($locked->payment_method) && Schema::hasTable('my_ids')) {
+                $myIdRec = MyId::query()->where('my_id_code', $locked->my_id_code)->first();
+                if ($myIdRec && (empty($myIdRec->saved_payment_method) || !empty($validated['update_saved_method']))) {
+                    $myIdRec->saved_payment_method = $locked->payment_method;
+                    $myIdRec->saved_payment_details = $locked->payment_details;
+                    if (Schema::hasColumn('my_ids', 'payment_method_updated_at')) {
+                        $myIdRec->payment_method_updated_at = Carbon::now('UTC');
+                    }
+                    $myIdRec->save();
+                }
+            }
+
+            return $locked->fresh();
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => "Queue row #{$updated->id} ({$updated->my_id_code} / {$updated->payout_month}) updated.",
+            'data' => $updated,
+        ]);
+    }
 }

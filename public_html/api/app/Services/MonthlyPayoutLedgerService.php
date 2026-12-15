@@ -208,7 +208,7 @@ class MonthlyPayoutLedgerService
                 /** @var MyId|null $myIdRecord */
                 $myIdRecord = $myIdsByCode->get($code);
 
-                $periodStart = Carbon::createFromFormat('Y-m', $month, 'UTC')->startOfMonth();
+                $periodStart = Carbon::createFromFormat('!Y-m', $month, 'UTC')->startOfMonth();
                 $periodEnd = $periodStart->copy()->endOfMonth()->startOfDay();
                 $net30ReleaseDate = $periodEnd->copy()->addDays(30);
                 $net60ReleaseDate = $periodEnd->copy()->addDays(60);
@@ -341,6 +341,9 @@ class MonthlyPayoutLedgerService
                     continue;
                 } elseif ($month >= $currentMonth) {
                     $nextStatus = 'running';
+                } elseif ($existing && $existing->status === 'on_hold' && $now->gte($net30ReleaseDate)) {
+                    // Preserve Admin manual row-level hold until explicitly released back to processing
+                    $nextStatus = 'on_hold';
                 } elseif ($paidUsd > 0.0001 && ($heldUsd > 0.0001 || $dueUsd > 0.0001)) {
                     $nextStatus = ($dueUsd > 0.0001 && $now->gte($net30ReleaseDate))
                         ? 'processing'
